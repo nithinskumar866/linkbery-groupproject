@@ -114,7 +114,7 @@ function Results({ result, uid }) {
           <div className="pg-gap-summary-text">
             <p className="pg-eyebrow">Results</p>
             <h2 id={`${uid}-res-h`} className="pg-h3">
-              {result.role ? result.role : 'Job description'}
+              {result.role ? result.role.charAt(0).toUpperCase() + result.role.slice(1) : 'Job description'}
             </h2>
           </div>
           {result.source === 'ai' ? (
