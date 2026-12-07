@@ -1,111 +1,128 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { installMemoryStorage } from './test-utils.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { installFakeServer } from './test-utils.js'
 
-const storage = installMemoryStorage()
 const auth = await import('./auth.js')
+const session = await import('./session.js')
 const reviews = await import('./reviews.js')
 const { getAllCourses } = await import('./courses.js')
 
 const [c1, c2] = getAllCourses().map((c) => c.id)
 const BODY = 'A clear and practical course.'
+let server
 
-beforeEach(async () => {
+beforeEach(() => {
   vi.restoreAllMocks()
-  await auth.logOut()
-  storage.clear()
+  session.resetSession()
+  server = installFakeServer()
 })
+afterEach(() => vi.unstubAllGlobals())
 
-const signUp = (name) => auth.signUp({ name, email: `${name.toLowerCase()}@x.io`, password: 'secret1' })
+const signUp = (name) => auth.signUp({ name, email: `${name.toLowerCase()}@x.io`, password: 'password1' })
+const logInAs = async (name) => {
+  await auth.logOut()
+  await auth.logIn({ email: `${name.toLowerCase()}@x.io`, password: 'password1' })
+}
 
 describe('reviews', () => {
-  it('starts empty and guests cannot write', () => {
+  it('starts empty and guests cannot write', async () => {
     expect(reviews.getReviews(c1)).toEqual([])
+    expect(reviews.getReviewsState(c1).status).toBe('idle')
     expect(reviews.getReviewSummary(c1)).toEqual({ count: 0, average: null, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } })
     expect(reviews.getMyReview(c1)).toBeNull()
-    expect(() => reviews.saveReview(c1, { rating: 5, body: BODY })).toThrow('Please log in to write a review')
+    await expect(reviews.saveReview(c1, { rating: 5, body: BODY })).rejects.toThrow('Please log in to write a review')
+  })
+
+  it('loads per course with a loading state and caches per sort', async () => {
+    const listener = vi.fn()
+    const unsub = reviews.subscribeReviews(listener)
+    const loading = reviews.loadReviews(c1)
+    expect(reviews.getReviewsState(c1).status).toBe('loading')
+    await loading
+    const ready = reviews.getReviewsState(c1)
+    expect(ready).toMatchObject({ status: 'ready', reviews: [], error: null })
+    expect(reviews.getReviewsState(c1)).toBe(ready)
+    expect(listener).toHaveBeenCalledTimes(2)
+
+    await reviews.loadReviews(c1) // cached: no new request
+    expect(server.requests.filter((r) => r.path.startsWith(`/api/courses/${c1}/reviews`))).toHaveLength(1)
+    await reviews.loadReviews(c1, { sort: 'helpful' })
+    expect(server.requests.at(-1).path).toBe(`/api/courses/${c1}/reviews?sort=helpful`)
+    unsub()
+  })
+
+  it('keeps errors in the state instead of rejecting', async () => {
+    server.down = true
+    await expect(reviews.loadReviews(c2)).resolves.toMatchObject({ status: 'error' })
+    expect(reviews.getReviewsState(c2).error).toMatch(/Can’t reach Linkbery/)
+    server.down = false
+    await reviews.loadReviews(c2) // an error is retried
+    expect(reviews.getReviewsState(c2).status).toBe('ready')
   })
 
   it('validates input with friendly messages', async () => {
     await signUp('A')
-    expect(() => reviews.saveReview(c1, { rating: 0, body: BODY })).toThrow('Please choose a rating from 1 to 5 stars.')
-    expect(() => reviews.saveReview(c1, { rating: 4.5, body: BODY })).toThrow(/rating/)
-    expect(() => reviews.saveReview(c1, { rating: 4, body: 'short' })).toThrow(/at least 10 characters/)
-    expect(() => reviews.saveReview(c1, { rating: 4, body: 'x'.repeat(2001) })).toThrow(/2000 characters/)
-    expect(() => reviews.saveReview(c1, { rating: 4, title: 'x'.repeat(101), body: BODY })).toThrow(/100 characters/)
-    expect(() => reviews.saveReview('no-such-course', { rating: 4, body: BODY })).toThrow()
+    await expect(reviews.saveReview(c1, { rating: 0, body: BODY })).rejects.toThrow('Please choose a rating from 1 to 5 stars.')
+    await expect(reviews.saveReview(c1, { rating: 3, body: 'short' })).rejects.toThrow('Please write at least 10 characters about the course.')
+    await expect(reviews.saveReview(c1, { rating: 3, title: 'x'.repeat(101), body: BODY })).rejects.toThrow(/100 characters/)
+    await expect(reviews.saveReview('no-such-course', { rating: 3, body: BODY })).rejects.toThrow('This course no longer exists.')
   })
 
-  it('upserts one review per user per course, with a userName snapshot', async () => {
-    const a = await signUp('Asha')
-    const r1 = reviews.saveReview(c1, { rating: 4, title: ' Good ', body: `  ${BODY}  ` })
-    expect(r1).toMatchObject({ courseId: c1, userId: a.id, userName: 'Asha', rating: 4, title: 'Good', body: BODY, helpful: [] })
-    const r2 = reviews.saveReview(c1, { rating: 2, title: 'Changed my mind', body: BODY })
-    expect(r2.id).toBe(r1.id)
-    expect(r2.createdAt).toBe(r1.createdAt)
-    expect(reviews.getReviews(c1)).toHaveLength(1)
-    expect(reviews.getMyReview(c1).rating).toBe(2)
-    expect(JSON.parse(storage.getItem('linkbery.reviews'))).toHaveLength(1)
-  })
-
-  it('summarises, sorts and keeps stable references', async () => {
+  it('posts, updates, sorts, marks helpful and deletes', async () => {
     await signUp('A')
-    reviews.saveReview(c1, { rating: 5, body: BODY })
-    const b = await signUp('B')
-    reviews.saveReview(c1, { rating: 2, body: BODY })
-    await signUp('C')
-    reviews.saveReview(c1, { rating: 4, body: BODY })
-    reviews.saveReview(c2, { rating: 1, body: BODY })
+    await reviews.loadReviews(c1)
+    const mine = await reviews.saveReview(c1, { rating: 4, title: ' Good ', body: BODY })
+    expect(mine).toMatchObject({ courseId: c1, rating: 4, title: 'Good', mine: true, helpfulCount: 0 })
+    expect(reviews.getReviews(c1)).toEqual([mine])
+    expect(reviews.getMyReview(c1)).toEqual(mine)
+    expect(reviews.getReviewSummary(c1)).toMatchObject({ count: 1, average: 4 })
 
-    const s = reviews.getReviewSummary(c1)
-    expect(s).toEqual({ count: 3, average: 3.7, distribution: { 1: 0, 2: 1, 3: 0, 4: 1, 5: 1 } })
-    expect(reviews.getReviewSummary(c1)).toBe(s)
-
-    const list = reviews.getReviews(c1, { sort: 'highest' })
-    expect(list.map((r) => r.rating)).toEqual([5, 4, 2])
-    expect(reviews.getReviews(c1, { sort: 'highest' })).toBe(list)
-    expect(reviews.getReviews(c1, { sort: 'lowest' }).map((r) => r.rating)).toEqual([2, 4, 5])
-
-    // C marks B's review helpful; it moves to the top of "helpful".
-    const bReview = list.find((r) => r.userId === b.id)
-    expect(reviews.toggleHelpful(bReview.id)).toBe(true)
-    expect(reviews.getReviews(c1)).not.toBe(list)
-    expect(reviews.getReviews(c1, { sort: 'helpful' })[0].id).toBe(bReview.id)
-    expect(reviews.toggleHelpful(bReview.id)).toBe(false)
-    expect(() => reviews.toggleHelpful(reviews.getMyReview(c1).id)).toThrow("You can't mark your own review as helpful.")
-  })
-
-  it('deletes only your own reviews', async () => {
-    await signUp('A')
-    const mine = reviews.saveReview(c1, { rating: 5, body: BODY })
     await signUp('B')
-    expect(() => reviews.deleteReview(mine.id)).toThrow('You can only delete your own reviews.')
-    await auth.logIn({ email: 'a@x.io', password: 'secret1' })
-    reviews.deleteReview(mine.id)
-    expect(reviews.getReviews(c1)).toEqual([])
+    await reviews.loadReviews(c1)
+    expect(reviews.getMyReview(c1)).toBeNull()
+    await reviews.saveReview(c1, { rating: 2, body: BODY })
+    expect(reviews.getReviewSummary(c1)).toMatchObject({ count: 2, average: 3 })
+    expect(reviews.getReviews(c1).map((r) => r.rating)).toHaveLength(2)
+
+    // Helpful is optimistic and rolls back on an error.
+    const theirs = reviews.getReviews(c1).find((r) => !r.mine)
+    server.hold()
+    const pending = reviews.toggleHelpful(theirs.id)
+    expect(reviews.getReviews(c1).find((r) => r.id === theirs.id)).toMatchObject({ helpfulByMe: true, helpfulCount: 1 })
+    server.failNext(500, 'INTERNAL', 'Boom')
+    server.release()
+    await expect(pending).rejects.toThrow('Boom')
+    expect(reviews.getReviews(c1).find((r) => r.id === theirs.id)).toMatchObject({ helpfulByMe: false, helpfulCount: 0 })
+    await expect(reviews.toggleHelpful(theirs.id)).resolves.toBe(true)
+
+    await reviews.loadReviews(c1, { sort: 'helpful' })
+    expect(reviews.getReviews(c1, { sort: 'helpful' })[0].id).toBe(theirs.id)
+    const own = reviews.getMyReview(c1)
+    await expect(reviews.toggleHelpful(own.id)).rejects.toThrow(/your own review/)
+
+    await reviews.deleteReview(own.id)
+    expect(reviews.getMyReview(c1)).toBeNull()
+    expect(reviews.getReviewSummary(c1)).toMatchObject({ count: 1, average: 4 })
+    expect(reviews.getReviews(c1, { sort: 'helpful' }).some((r) => r.id === own.id)).toBe(false)
   })
 
-  it('lists reviews by user and notifies on change and user switch', async () => {
+  it('lists my reviews and starts over when the account changes', async () => {
+    await signUp('A')
+    await reviews.saveReview(c1, { rating: 5, body: BODY })
+    await reviews.saveReview(c2, { rating: 3, body: BODY })
+    await reviews.loadMyReviews()
+    expect(reviews.getReviewsByUser().map((r) => r.courseId).sort()).toEqual([c1, c2].sort())
+    const list = reviews.getReviewsByUser()
+    expect(reviews.getReviewsByUser()).toBe(list)
+
     const listener = vi.fn()
     const unsub = reviews.subscribeReviews(listener)
-    const a = await signUp('A')
-    expect(listener).toHaveBeenCalled()
-    reviews.saveReview(c1, { rating: 5, body: BODY })
-    reviews.saveReview(c2, { rating: 3, body: BODY })
-    expect(reviews.getReviewsByUser().map((r) => r.courseId).sort()).toEqual([c1, c2].sort())
-    expect(reviews.getReviewsByUser()).toBe(reviews.getReviewsByUser(a.id))
     await auth.logOut()
+    expect(listener).toHaveBeenCalled()
     expect(reviews.getReviewsByUser()).toEqual([])
-    expect(reviews.getReviewsByUser(a.id)).toHaveLength(2)
+    expect(reviews.getReviewsState(c1).status).toBe('idle')
+    await logInAs('A')
+    await reviews.loadMyReviews()
+    expect(reviews.getReviewsByUser()).toHaveLength(2)
     unsub()
-  })
-
-  it('ignores corrupt storage and warns for unknown option keys', () => {
-    storage.setItem('linkbery.reviews', JSON.stringify([{ id: 'x', courseId: c1, userId: 'u', rating: 9, body: BODY }, 'junk']))
-    expect(reviews.getReviews(c1)).toEqual([])
-    storage.setItem('linkbery.reviews', '{not json')
-    expect(reviews.getReviews(c1)).toEqual([])
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    reviews.getReviews(c1, { order: 'newest' })
-    expect(warn.mock.calls[0][0]).toMatch(/getReviews.*"order"/)
   })
 })

@@ -1,95 +1,15 @@
-// Demo authentication backed by localStorage (CONTRACT.md section 4).
-// DEMO ONLY: accounts live in this browser. Passwords are salted + SHA-256
-// hashed so they are not stored in plain text, but this is not real security.
-// The API is async so it can later be swapped for a real backend (e.g. Firebase).
+// Accounts, backed by the Linkbery API (/api/auth/*, /api/me). CONTRACT.md
+// section 4 with the round 4 changes in backend/API.md section 5.
+// The session lives in an httpOnly cookie set by the server; this module only
+// keeps the current user in memory (see session.js). getCurrentUser() stays sync.
+import { ApiError, SESSION_EXPIRED_MESSAGE, api, isNetworkError, onUnauthenticated } from './api.js'
+import { applyState, getUser, setUser, subscribeUser } from './session.js'
 
-const USERS_KEY = 'linkbery.users'
-const SESSION_KEY = 'linkbery.session'
-const MIN_PASSWORD = 6
+export const MIN_PASSWORD = 8
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+export const STARTUP_TIMEOUT_MS = 4000
 
-// ---------------------------------------------------------------------------
-// Storage (guarded so the module can be imported in Node / tests)
-// ---------------------------------------------------------------------------
-function storage() {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage
-    if (typeof globalThis !== 'undefined' && globalThis.localStorage) return globalThis.localStorage
-  } catch {
-    // Access can throw (e.g. disabled cookies / sandboxed iframes).
-  }
-  return null
-}
-
-function readRaw(key) {
-  try {
-    return storage()?.getItem(key) ?? null
-  } catch {
-    return null
-  }
-}
-
-function writeRaw(key, value) {
-  const s = storage()
-  if (!s) throw new Error('Saving is not available in this browser.')
-  try {
-    if (value == null) s.removeItem(key)
-    else s.setItem(key, value)
-  } catch (err) {
-    if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
-      throw new Error('Not enough browser storage. Try a smaller profile picture.')
-    }
-    throw new Error('Could not save your data in this browser.')
-  }
-}
-
-function parseJson(raw, fallback) {
-  if (!raw) return fallback
-  try {
-    return JSON.parse(raw) ?? fallback
-  } catch {
-    return fallback
-  }
-}
-
-const readUsers = () => {
-  const users = parseJson(readRaw(USERS_KEY), [])
-  return Array.isArray(users) ? users : []
-}
-const writeUsers = (users) => writeRaw(USERS_KEY, JSON.stringify(users))
-const readSessionId = () => parseJson(readRaw(SESSION_KEY), null)?.userId ?? null
-const writeSession = (userId) => writeRaw(SESSION_KEY, userId ? JSON.stringify({ userId }) : null)
-
-// ---------------------------------------------------------------------------
-// Crypto helpers
-// ---------------------------------------------------------------------------
-function cryptoApi() {
-  const c = globalThis.crypto
-  if (!c?.subtle || !c.getRandomValues) throw new Error('Secure login is not supported in this browser.')
-  return c
-}
-
-const toHex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
-
-function randomHex(bytes) {
-  const arr = new Uint8Array(bytes)
-  cryptoApi().getRandomValues(arr)
-  return toHex(arr)
-}
-
-async function hashPassword(password, salt) {
-  const data = new TextEncoder().encode(`${salt}:${password}`)
-  return toHex(await cryptoApi().subtle.digest('SHA-256', data))
-}
-
-function newId() {
-  const c = globalThis.crypto
-  return typeof c?.randomUUID === 'function' ? c.randomUUID() : `u-${Date.now().toString(36)}-${randomHex(6)}`
-}
-
-// ---------------------------------------------------------------------------
-// Validation
-// ---------------------------------------------------------------------------
+// --- Validation (the server checks again; this gives instant, friendly errors) ---
 const normalizeEmail = (email) => String(email ?? '').trim().toLowerCase()
 
 function checkEmail(email) {
@@ -108,164 +28,144 @@ function checkPassword(password, label = 'Password') {
   }
 }
 
-// Public view of a stored user: never includes hash or salt.
-const toPublic = (u) => ({
-  id: u.id,
-  name: u.name,
-  email: u.email,
-  role: u.role ?? 'Student',
-  avatar: u.avatar ?? null,
-  createdAt: u.createdAt,
+// --- Reads ------------------------------------------------------------------------
+export const getCurrentUser = () => getUser()
+export const subscribeAuth = (listener) => subscribeUser(listener)
+
+/** True for accounts with role "admin" (set by the server). */
+export const isAdmin = (user = getUser()) => user?.role === 'admin'
+
+// Whether the last startup check reached the server.
+let serverReachable = true
+export const isServerReachable = () => serverReachable
+
+// A request made with an expired session clears the user locally.
+let expiredListener = null
+/** UI hook: called once when the server reports that the session has expired. */
+export function onSessionExpired(listener) {
+  expiredListener = typeof listener === 'function' ? listener : null
+}
+onUnauthenticated(() => {
+  if (!getUser()) return
+  setUser(null)
+  expiredListener?.(SESSION_EXPIRED_MESSAGE)
 })
 
-// ---------------------------------------------------------------------------
-// Snapshot cache: getCurrentUser() returns the same object until the stored
-// data actually changes (required by useSyncExternalStore).
-// ---------------------------------------------------------------------------
-let snapUsersRaw
-let snapSessionRaw
-let snapUser = null
-
-export function getCurrentUser() {
-  const usersRaw = readRaw(USERS_KEY)
-  const sessionRaw = readRaw(SESSION_KEY)
-  if (usersRaw === snapUsersRaw && sessionRaw === snapSessionRaw) return snapUser
-
-  snapUsersRaw = usersRaw
-  snapSessionRaw = sessionRaw
-  const id = parseJson(sessionRaw, null)?.userId ?? null
-  const stored = id ? readUsers().find((u) => u.id === id) : null
-  const next = stored ? toPublic(stored) : null
-  // Keep the old reference if nothing visible changed (e.g. another user's record was edited).
-  if (!(next && snapUser && JSON.stringify(next) === JSON.stringify(snapUser))) snapUser = next
-  return snapUser
+/** Load the account data (saved, progress, notes, ...) for the logged-in user. */
+export async function refreshState({ signal, timeoutMs } = {}) {
+  const state = await api('/api/me/state', { signal, timeoutMs })
+  applyState(state)
+  return state
 }
 
-const listeners = new Set()
+/** After login/register: set the user, then fetch their data. A failed fetch leaves empty data. */
+async function startSession(user) {
+  setUser(user)
+  try {
+    await refreshState()
+  } catch (err) {
+    if (!(err instanceof ApiError && err.code === 'UNAUTHENTICATED')) console.error(err)
+  }
+  return getUser()
+}
 
-function emit() {
-  const user = getCurrentUser()
-  for (const l of [...listeners]) {
-    try {
-      l(user)
-    } catch (err) {
+/**
+ * Called once from main.jsx before the app renders: who is logged in, and their
+ * data. Never throws. With a dead or slow server it gives up after `timeoutMs`
+ * and the site continues as a guest. Resolves to { user, offline }.
+ */
+export async function initAuth({ timeoutMs = STARTUP_TIMEOUT_MS } = {}) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  serverReachable = true
+  try {
+    const me = await api('/api/auth/me', { signal: controller.signal, timeoutMs: 0 })
+    const user = me?.user ?? null
+    if (user) {
+      setUser(user)
+      try {
+        await refreshState({ signal: controller.signal, timeoutMs: 0 })
+      } catch (err) {
+        // Logged in but the data did not load in time: keep the user, data stays empty.
+        if (isNetworkError(err) || err?.name === 'AbortError') serverReachable = false
+        else console.error(err)
+      }
+    } else {
+      setUser(null)
+    }
+  } catch (err) {
+    serverReachable = false
+    setUser(null)
+    if (!(isNetworkError(err) || err?.name === 'AbortError')) {
+      // The server answered with an error: it is reachable, just unhappy.
+      serverReachable = true
       console.error(err)
     }
+  } finally {
+    clearTimeout(timer)
   }
+  return { user: getUser(), offline: !serverReachable }
 }
 
-export function subscribeAuth(listener) {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
-// Cross-tab sync.
-if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-  window.addEventListener('storage', (e) => {
-    if (e.key === null || e.key === USERS_KEY || e.key === SESSION_KEY) emit()
-  })
-}
-
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
+// --- Writes -------------------------------------------------------------------------
 export async function signUp({ name, email, password } = {}) {
   const cleanName = String(name ?? '').trim()
   const cleanEmail = normalizeEmail(email)
   checkName(cleanName)
   checkEmail(cleanEmail)
   checkPassword(password)
-
-  const users = readUsers()
-  if (users.some((u) => u.email === cleanEmail)) {
-    throw new Error('An account with this email already exists. Try logging in instead.')
-  }
-  const salt = randomHex(16)
-  const user = {
-    id: newId(),
-    name: cleanName,
-    email: cleanEmail,
-    role: 'Student',
-    avatar: null,
-    createdAt: new Date().toISOString(),
-    salt,
-    hash: await hashPassword(password, salt),
-  }
-  writeUsers([...readUsers(), user])
-  writeSession(user.id)
-  emit()
-  return getCurrentUser()
+  const res = await api('/api/auth/register', { method: 'POST', body: { name: cleanName, email: cleanEmail, password } })
+  serverReachable = true
+  return startSession(res?.user)
 }
 
 export async function logIn({ email, password } = {}) {
   const cleanEmail = normalizeEmail(email)
   if (!cleanEmail || !password) throw new Error('Please enter your email and password.')
-  const user = readUsers().find((u) => u.email === cleanEmail)
-  // Hash even when the user is unknown so both failures take similar time.
-  const hash = await hashPassword(String(password), user?.salt ?? 'no-user')
-  if (!user || hash !== user.hash) throw new Error('Invalid email or password')
-  writeSession(user.id)
-  emit()
-  return getCurrentUser()
+  const res = await api('/api/auth/login', { method: 'POST', body: { email: cleanEmail, password: String(password) } })
+  serverReachable = true
+  return startSession(res?.user)
 }
 
+/** Ends the session on the server, then locally. Rejects (and stays logged in) when offline. */
 export async function logOut() {
   try {
-    writeSession(null)
-  } catch {
-    // Nothing stored to clear.
+    await api('/api/auth/logout', { method: 'POST' })
+  } catch (err) {
+    if (isNetworkError(err)) throw new ApiError({ code: 'NETWORK', message: 'Couldn’t log you out because Linkbery can’t be reached. Check your connection and try again.' })
+    // Any other answer (e.g. already logged out) still ends the session here.
   }
-  emit()
+  setUser(null)
 }
 
-function requireStoredUser(users) {
-  const id = readSessionId()
-  const index = id ? users.findIndex((u) => u.id === id) : -1
-  if (index < 0) throw new Error('Please log in first.')
-  return index
+function requireUser() {
+  if (!getUser()) throw new Error('Please log in first.')
 }
 
 export async function updateProfile({ name, email, avatar } = {}) {
-  const users = readUsers()
-  const index = requireStoredUser(users)
-  const current = users[index]
-  const next = { ...current }
-
+  requireUser()
+  const body = {}
   if (name !== undefined) {
     const cleanName = String(name ?? '').trim()
     checkName(cleanName)
-    next.name = cleanName
+    body.name = cleanName
   }
   if (email !== undefined) {
     const cleanEmail = normalizeEmail(email)
     checkEmail(cleanEmail)
-    if (cleanEmail !== current.email && users.some((u) => u.email === cleanEmail && u.id !== current.id)) {
-      throw new Error('Another account already uses this email.')
-    }
-    next.email = cleanEmail
+    body.email = cleanEmail
   }
   if (avatar !== undefined) {
     if (avatar !== null && typeof avatar !== 'string') throw new Error('Invalid profile picture.')
-    next.avatar = avatar || null
+    body.avatar = avatar || null
   }
-
-  users[index] = next
-  writeUsers(users)
-  emit()
-  return getCurrentUser()
+  const res = await api('/api/me', { method: 'PATCH', body })
+  return setUser(res?.user ?? getUser())
 }
 
 export async function changePassword({ oldPassword, newPassword } = {}) {
-  const users = readUsers()
-  const index = requireStoredUser(users)
-  const user = users[index]
+  requireUser()
   if (!oldPassword) throw new Error('Please enter your current password.')
-  if ((await hashPassword(String(oldPassword), user.salt)) !== user.hash) {
-    throw new Error('Your current password is incorrect.')
-  }
   checkPassword(newPassword, 'New password')
-  const salt = randomHex(16)
-  users[index] = { ...user, salt, hash: await hashPassword(newPassword, salt) }
-  writeUsers(users)
-  emit()
+  await api('/api/me/password', { method: 'POST', body: { oldPassword: String(oldPassword), newPassword } })
 }

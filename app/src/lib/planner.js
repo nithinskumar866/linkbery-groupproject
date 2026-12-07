@@ -2,10 +2,10 @@
 // schedule for a learning path, calendar (.ics) export and saved plans per user.
 // Dates are local calendar dates as "YYYY-MM-DD" strings. All date maths runs
 // on UTC midnights built from the parsed parts, so time zones never shift a day.
-import { getCurrentUser } from './auth.js'
+import { api, seg } from './api.js'
 import { getCourseById } from './courses.js'
 import { getPathById } from './paths.js'
-import { createUserStore, isObject, warnUnknownKeys } from './userStore.js'
+import { createUserStore, isObject, requireUser, warnUnknownKeys } from './userStore.js'
 
 const HOURS_PER_WEEK_ASSUMED = 10
 const TYPE_HOURS = {
@@ -267,7 +267,7 @@ export function buildIcs(schedule, { pathTitle } = {}) {
 
 export const icsFileName = (pathId) => `linkbery-${pathId}-plan.ics`
 
-// --- Saved plans per user ----------------------------------------------------------
+// --- Saved plans per user (PUT/DELETE /api/me/plans/:pathId) ----------------------
 const EMPTY = Object.freeze({})
 
 function cleanPlan(p) {
@@ -282,13 +282,12 @@ function cleanPlan(p) {
 }
 
 const store = createUserStore({
-  prefix: 'linkbery.plans.',
+  key: 'plans',
   empty: EMPTY,
-  failMessage: 'Could not save your plan in this browser.',
-  parse(data) {
-    if (!isObject(data)) return EMPTY
+  parse(raw) {
+    if (!isObject(raw)) return EMPTY
     const out = {}
-    for (const [pathId, p] of Object.entries(data)) {
+    for (const [pathId, p] of Object.entries(raw)) {
       const plan = getPathById(pathId) && cleanPlan(p)
       if (plan) out[pathId] = plan
     }
@@ -299,31 +298,22 @@ const store = createUserStore({
 export const getPlans = () => store.get()
 export const getPlan = (pathId) => store.get()[pathId] ?? null
 
-export function savePlan(pathId, { hoursPerWeek, startDate, includeOptional = false, hoursOverride = {} } = {}) {
-  const user = getCurrentUser()
-  if (!user) throw new Error('Please log in to save your study plan')
+/** Optimistic. Resolves to the saved plan; rolls back and rejects on error. */
+export async function savePlan(pathId, { hoursPerWeek, startDate, includeOptional = false, hoursOverride = {} } = {}) {
+  requireUser('Please log in to save your study plan')
   if (!getPathById(pathId)) throw new Error('Unknown learning path.')
   checkHoursPerWeek(hoursPerWeek)
   checkStartDate(startDate)
-  const plan = {
-    hoursPerWeek,
-    startDate,
-    includeOptional: includeOptional === true,
-    hoursOverride: cleanOverrides(hoursOverride),
-    updatedAt: new Date().toISOString(),
-  }
-  store.write(user.id, { ...store.get(), [pathId]: plan })
+  const body = { hoursPerWeek, startDate, includeOptional: includeOptional === true, hoursOverride: cleanOverrides(hoursOverride) }
+  const plan = { ...body, updatedAt: new Date().toISOString() }
+  await store.writeEntry(pathId, plan, () => api(`/api/me/plans/${seg(pathId)}`, { method: 'PUT', body }), (res) => res?.plans)
   return getPlan(pathId) ?? plan
 }
 
-export function deletePlan(pathId) {
-  const user = getCurrentUser()
-  if (!user) throw new Error('Please log in to manage your study plans')
-  const current = store.get()
-  if (!(pathId in current)) return
-  const next = { ...current }
-  delete next[pathId]
-  store.write(user.id, next)
+export async function deletePlan(pathId) {
+  requireUser('Please log in to manage your study plans')
+  if (!(pathId in store.get())) return
+  await store.writeEntry(pathId, undefined, () => api(`/api/me/plans/${seg(pathId)}`, { method: 'DELETE' }), (res) => res?.plans)
 }
 
 export const subscribePlans = (listener) => store.subscribe(listener)

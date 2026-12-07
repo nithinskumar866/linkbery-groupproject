@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { installMemoryStorage } from './test-utils.js'
+import { installFakeServer } from './test-utils.js'
 
-const storage = installMemoryStorage()
 const auth = await import('./auth.js')
+const session = await import('./session.js')
 const planner = await import('./planner.js')
 const { getCourseById } = await import('./courses.js')
 const { getPathById } = await import('./paths.js')
@@ -11,10 +11,10 @@ const { estimateHours, buildSchedule, buildIcs, icsFileName, foldIcsLine, escape
 const path = getPathById('data-analyst')
 const required = path.steps.filter((s) => !s.optional)
 
-beforeEach(async () => {
+beforeEach(() => {
   vi.restoreAllMocks()
-  await auth.logOut()
-  storage.clear()
+  vi.unstubAllGlobals()
+  session.resetSession()
 })
 
 describe('estimateHours', () => {
@@ -132,33 +132,44 @@ describe('buildIcs', () => {
 })
 
 describe('saved plans', () => {
-  it('guests cannot save', () => {
+  it('guests cannot save', async () => {
     expect(planner.getPlans()).toEqual({})
-    expect(() => planner.savePlan('data-analyst', { hoursPerWeek: 5, startDate: '2026-01-01' })).toThrow('Please log in to save your study plan')
+    await expect(planner.savePlan('data-analyst', { hoursPerWeek: 5, startDate: '2026-01-01' })).rejects.toThrow('Please log in to save your study plan')
   })
 
-  it('saves, reads and deletes per user with a stable snapshot', async () => {
-    const user = await auth.signUp({ name: 'A', email: 'a@x.io', password: 'secret1' })
+  it('saves, reads and deletes on the server with a stable snapshot', async () => {
+    const server = installFakeServer()
+    await auth.signUp({ name: 'A', email: 'a@x.io', password: 'password1' })
     const listener = vi.fn()
     const unsub = planner.subscribePlans(listener)
     const before = planner.getPlans()
     expect(planner.getPlans()).toBe(before)
-    const plan = planner.savePlan('data-analyst', { hoursPerWeek: 5, startDate: '2026-01-01', includeOptional: true, hoursOverride: { 'no-such': 3 } })
+    const plan = await planner.savePlan('data-analyst', { hoursPerWeek: 5, startDate: '2026-01-01', includeOptional: true, hoursOverride: { 'no-such': 3 } })
     expect(plan).toMatchObject({ hoursPerWeek: 5, startDate: '2026-01-01', includeOptional: true, hoursOverride: {} })
     expect(typeof plan.updatedAt).toBe('string')
+    expect(server.requests.at(-1)).toMatchObject({
+      method: 'PUT',
+      path: '/api/me/plans/data-analyst',
+      body: { hoursPerWeek: 5, startDate: '2026-01-01', includeOptional: true, hoursOverride: {} },
+    })
     expect(listener).toHaveBeenCalled()
     const after = planner.getPlans()
     expect(after).not.toBe(before)
     expect(planner.getPlans()).toBe(after)
     expect(planner.getPlan('data-analyst')).toEqual(plan)
-    expect(JSON.parse(storage.getItem(`linkbery.plans.${user.id}`))['data-analyst'].hoursPerWeek).toBe(5)
-    expect(() => planner.savePlan('data-analyst', { hoursPerWeek: 0, startDate: '2026-01-01' })).toThrow()
-    expect(() => planner.savePlan('nope', { hoursPerWeek: 5, startDate: '2026-01-01' })).toThrow()
+    await expect(planner.savePlan('data-analyst', { hoursPerWeek: 0, startDate: '2026-01-01' })).rejects.toThrow()
+    await expect(planner.savePlan('nope', { hoursPerWeek: 5, startDate: '2026-01-01' })).rejects.toThrow()
 
-    await auth.signUp({ name: 'B', email: 'b@x.io', password: 'secret1' })
+    server.failNext(500, 'INTERNAL', 'Boom')
+    await expect(planner.deletePlan('data-analyst')).rejects.toThrow('Boom')
+    expect(planner.getPlan('data-analyst')).toEqual(plan) // rolled back
+
+    await auth.logOut()
+    await auth.signUp({ name: 'B', email: 'b@x.io', password: 'password1' })
     expect(planner.getPlan('data-analyst')).toBeNull()
-    await auth.logIn({ email: 'a@x.io', password: 'secret1' })
-    planner.deletePlan('data-analyst')
+    await auth.logOut()
+    await auth.logIn({ email: 'a@x.io', password: 'password1' })
+    await planner.deletePlan('data-analyst')
     expect(planner.getPlans()).toEqual({})
     unsub()
   })

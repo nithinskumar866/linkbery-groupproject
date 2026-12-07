@@ -1,11 +1,12 @@
-// Admin overrides (CONTRACT.md section 20), stored in localStorage under
-// "linkbery.admin.overrides". This module has no imports from other lib
-// modules: courses.js and paths.js read it at load time, and admin.js writes it.
+// Admin overrides (CONTRACT.md section 20; backend/API.md "Catalogue overrides").
+// The server stores them; main.jsx calls loadCatalogOverrides() before the app
+// (and so courses.js / paths.js) is imported, and those modules apply the
+// overrides once at load. Without a server the bundled data is used as is.
+// This module imports nothing but api.js, so courses.js can depend on it safely.
 //
 // Shape: { courses: { upsert: { [id]: Course }, removed: [id] },
 //          paths:   { upsert: { [id]: Path },   removed: [id] } }
-
-export const OVERRIDES_KEY = 'linkbery.admin.overrides'
+import { api } from './api.js'
 
 const IS_DEV = (() => {
   try {
@@ -14,27 +15,6 @@ const IS_DEV = (() => {
     return false
   }
 })()
-
-function storage() {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage
-    if (typeof globalThis !== 'undefined' && globalThis.localStorage) return globalThis.localStorage
-  } catch {
-    // Access can throw (e.g. blocked storage); treat as unavailable.
-  }
-  return null
-}
-
-export function readOverridesRaw() {
-  try {
-    return storage()?.getItem(OVERRIDES_KEY) ?? null
-  } catch {
-    return null
-  }
-}
-
-/** The raw value when this module was first loaded (i.e. what courses.js / paths.js applied). */
-export const OVERRIDES_RAW_AT_LOAD = readOverridesRaw()
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -56,35 +36,45 @@ function normalizeSection(section) {
   return { upsert, removed }
 }
 
-/** Parse a stored value into the full shape. Never throws: anything corrupt becomes empty. */
-export function parseOverrides(raw) {
-  let parsed = null
-  try {
-    parsed = raw ? JSON.parse(raw) : null
-  } catch {
-    parsed = null
+/** Normalise an overrides object into the full shape. Never throws: anything corrupt becomes empty. */
+export function parseOverrides(data) {
+  let parsed = data
+  if (typeof data === 'string') {
+    try {
+      parsed = JSON.parse(data)
+    } catch {
+      parsed = null
+    }
   }
   if (!isObject(parsed)) return emptyOverrides()
   return { courses: normalizeSection(parsed.courses), paths: normalizeSection(parsed.paths) }
 }
 
-export const readOverrides = () => parseOverrides(readOverridesRaw())
+// The overrides applied at this page load, and their server version.
+let loaded = emptyOverrides()
+let loadedVersion = null
 
-export function writeOverrides(overrides) {
-  const s = storage()
-  if (!s) throw new Error('Saving is not available in this browser.')
-  try {
-    s.setItem(OVERRIDES_KEY, JSON.stringify(overrides))
-  } catch {
-    throw new Error('Could not save the admin changes in this browser.')
-  }
+/** Set the overrides to apply. Must run before courses.js / paths.js are imported. */
+export function setOverrides(data, version = null) {
+  loaded = parseOverrides(data)
+  loadedVersion = typeof version === 'number' ? version : null
 }
 
-export function clearOverrides() {
+export const readOverrides = () => loaded
+export const getOverridesVersion = () => loadedVersion
+
+/**
+ * Fetch GET /api/catalog/overrides. Never throws: on any failure the bundled
+ * data is used. Resolves to true when the server's overrides were applied.
+ */
+export async function loadCatalogOverrides({ timeoutMs = 4000 } = {}) {
   try {
-    storage()?.removeItem(OVERRIDES_KEY)
-  } catch {
-    // Nothing stored.
+    const data = await api('/api/catalog/overrides', { timeoutMs })
+    setOverrides(data, data?.version)
+    return true
+  } catch (err) {
+    if (IS_DEV && err?.code !== 'NETWORK') console.warn('[linkbery] could not load the catalogue overrides:', err?.message)
+    return false
   }
 }
 

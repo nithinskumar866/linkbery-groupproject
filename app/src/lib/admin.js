@@ -1,14 +1,14 @@
-// Demo admin (CONTRACT.md section 20). Edits are stored as overrides in
-// localStorage ("linkbery.admin.overrides"); courses.js and paths.js apply them
-// once at module load, so changes take effect after a page reload.
-// Any logged-in user can use it: a real site would restrict this to staff.
+// Admin (CONTRACT.md section 20; backend/API.md "Catalogue overrides and admin").
+// Only accounts with role "admin" may use it; the server checks again.
+// Edits are stored on the server as overrides on top of the bundled catalogue.
+// courses.js and paths.js apply them once at page load, so changes show after a reload.
+// This module keeps its own copy of the overrides, updated after each successful save,
+// so the admin lists show the new statuses straight away.
 import originalCourses from '../data/courses.json'
 import originalPaths from '../data/paths.json'
-import { getCurrentUser } from './auth.js'
-import {
-  OVERRIDES_KEY, OVERRIDES_RAW_AT_LOAD, clearOverrides, emptyOverrides, mergeSection, parseOverrides, readOverridesRaw, writeOverrides,
-} from './overrides.js'
-import { onStorageKey } from './userStore.js'
+import { api, seg } from './api.js'
+import { getCurrentUser, isAdmin } from './auth.js'
+import { emptyOverrides, mergeSection, parseOverrides, readOverrides } from './overrides.js'
 import { COURSE_FIELDS, KEBAB_RE, courseIssues, firstByField, pathIssues } from './validation.js'
 
 const originalCourseIds = new Set(originalCourses.map((c) => c.id))
@@ -74,13 +74,13 @@ export function normalizePath(input) {
 }
 
 // --- Snapshot of the current overrides and the lists built from them ------------------------
-let snapRaw
+let current = readOverrides()
+let snapFrom = null
 let snap = null
 
 function state() {
-  const raw = readOverridesRaw()
-  if (snap && raw === snapRaw) return snap
-  const overrides = parseOverrides(raw)
+  if (snap && snapFrom === current) return snap
+  const overrides = current
   const validCourse = (c) => courseIssues(c).length === 0
   const mergedCourses = mergeSection(originalCourses, overrides.courses, validCourse, 'course')
   const courseIds = new Set(mergedCourses.map((c) => c.id))
@@ -104,7 +104,7 @@ function state() {
     return out
   }
 
-  snapRaw = raw
+  snapFrom = current
   snap = {
     overrides,
     mergedCourses,
@@ -135,7 +135,7 @@ export const getAdminPaths = () => state().adminPaths
 export const getOverrideCount = () => state().count
 
 let wroteThisSession = false
-export const needsReload = () => wroteThisSession || readOverridesRaw() !== OVERRIDES_RAW_AT_LOAD
+export const needsReload = () => wroteThisSession
 
 // --- Writes ----------------------------------------------------------------------------------
 const listeners = new Set()
@@ -149,12 +149,13 @@ function emit() {
   }
 }
 
-function requireUser() {
+function requireAdmin() {
   if (!getCurrentUser()) throw new Error('Please log in to use the admin page')
+  if (!isAdmin()) throw new Error('Only Linkbery admins can change the catalogue.')
 }
 
 function commit(overrides) {
-  writeOverrides(overrides)
+  current = overrides
   wroteThisSession = true
   emit()
 }
@@ -167,10 +168,11 @@ const clone = (o) => ({
 /**
  * Add or update a course. Pass { isNew: true } from a "new course" form so an
  * id that is already taken is rejected instead of overwriting that course.
+ * Checked here first for instant messages, then saved on the server.
  */
-export function saveCourse(course, { isNew = false } = {}) {
-  requireUser()
-  const { overrides, mergedCourses, adminCourses } = state()
+export async function saveCourse(course, { isNew = false } = {}) {
+  requireAdmin()
+  const { mergedCourses, adminCourses } = state()
   const id = typeof course?.id === 'string' ? course.id.trim() : ''
   const known = adminCourses.find((x) => x.course.id === id)
   if (isNew && id && (known || originalCourseIds.has(id))) throw new Error(`A course with the id "${id}" already exists. Choose another id.`)
@@ -181,7 +183,8 @@ export function saveCourse(course, { isNew = false } = {}) {
   const sameUrl = mergedCourses.find((c) => c.url === normalized.url && c.id !== normalized.id)
   if (sameUrl) throw new Error(`Another course ("${sameUrl.title}") already uses this URL.`)
 
-  const next = clone(overrides)
+  await api(`/api/admin/courses/${seg(normalized.id)}`, { method: 'PUT', body: { course: normalized, isNew: Boolean(isNew) } })
+  const next = clone(current)
   const original = originalCourseById.get(normalized.id)
   if (original && JSON.stringify(original) === JSON.stringify(normalized)) delete next.courses.upsert[normalized.id]
   else next.courses.upsert[normalized.id] = normalized
@@ -189,29 +192,31 @@ export function saveCourse(course, { isNew = false } = {}) {
   commit(next)
 }
 
-export function removeCourse(id) {
-  requireUser()
+export async function removeCourse(id) {
+  requireAdmin()
   const { overrides, adminCourses } = state()
   if (!adminCourses.some((x) => x.course.id === id)) throw new Error('This course does not exist.')
   if (overrides.courses.removed.includes(id)) return
-  const next = clone(overrides)
-  next.courses.removed.push(id)
+  await api(`/api/admin/courses/${seg(id)}`, { method: 'DELETE' })
+  const next = clone(current)
+  if (!next.courses.removed.includes(id)) next.courses.removed.push(id)
   commit(next)
 }
 
-export function restoreCourse(id) {
-  requireUser()
+export async function restoreCourse(id) {
+  requireAdmin()
   const { overrides } = state()
   if (!(id in overrides.courses.upsert) && !overrides.courses.removed.includes(id)) return
-  const next = clone(overrides)
+  await api(`/api/admin/courses/${seg(id)}/restore`, { method: 'POST' })
+  const next = clone(current)
   delete next.courses.upsert[id]
   next.courses.removed = next.courses.removed.filter((x) => x !== id)
   commit(next)
 }
 
-export function savePath(path, { isNew = false } = {}) {
-  requireUser()
-  const { overrides, adminPaths, courseIds } = state()
+export async function savePath(path, { isNew = false } = {}) {
+  requireAdmin()
+  const { adminPaths, courseIds } = state()
   const id = typeof path?.id === 'string' ? path.id.trim() : ''
   const known = adminPaths.find((x) => x.path.id === id)
   if (isNew && id && (known || originalPathIds.has(id))) throw new Error(`A path with the id "${id}" already exists. Choose another id.`)
@@ -219,7 +224,8 @@ export function savePath(path, { isNew = false } = {}) {
   const issues = pathIssues(normalized, courseIds)
   if (issues.length) throw new Error(issues[0][1])
 
-  const next = clone(overrides)
+  await api(`/api/admin/paths/${seg(normalized.id)}`, { method: 'PUT', body: { path: normalized, isNew: Boolean(isNew) } })
+  const next = clone(current)
   const original = originalPathById.get(normalized.id)
   if (original && JSON.stringify(original) === JSON.stringify(normalized)) delete next.paths.upsert[normalized.id]
   else next.paths.upsert[normalized.id] = normalized
@@ -227,32 +233,39 @@ export function savePath(path, { isNew = false } = {}) {
   commit(next)
 }
 
-export function removePath(id) {
-  requireUser()
+export async function removePath(id) {
+  requireAdmin()
   const { overrides, adminPaths } = state()
   if (!adminPaths.some((x) => x.path.id === id)) throw new Error('This path does not exist.')
   if (overrides.paths.removed.includes(id)) return
-  const next = clone(overrides)
-  next.paths.removed.push(id)
+  await api(`/api/admin/paths/${seg(id)}`, { method: 'DELETE' })
+  const next = clone(current)
+  if (!next.paths.removed.includes(id)) next.paths.removed.push(id)
   commit(next)
 }
 
-export function restorePath(id) {
-  requireUser()
+export async function restorePath(id) {
+  requireAdmin()
   const { overrides } = state()
   if (!(id in overrides.paths.upsert) && !overrides.paths.removed.includes(id)) return
-  const next = clone(overrides)
+  await api(`/api/admin/paths/${seg(id)}/restore`, { method: 'POST' })
+  const next = clone(current)
   delete next.paths.upsert[id]
   next.paths.removed = next.paths.removed.filter((x) => x !== id)
   commit(next)
 }
 
-export function resetOverrides() {
-  requireUser()
-  if (readOverridesRaw() === null) return
-  clearOverrides()
-  wroteThisSession = true
-  emit()
+export async function resetOverrides() {
+  requireAdmin()
+  if (state().count === 0) return
+  await api('/api/admin/reset', { method: 'POST' })
+  commit(emptyOverrides())
+}
+
+/** Counts for the Data tab: { users, reviews, watchers, notifications }. */
+export async function getAdminStats() {
+  requireAdmin()
+  return api('/api/admin/stats')
 }
 
 // --- Export / import -------------------------------------------------------------------------
@@ -265,8 +278,8 @@ export function exportPathsJson() {
   return JSON.stringify(state().mergedPaths, null, 2) + '\n'
 }
 
-export function importOverrides(jsonString) {
-  requireUser()
+export async function importOverrides(jsonString) {
+  requireAdmin()
   let data
   try {
     data = JSON.parse(String(jsonString ?? ''))
@@ -290,12 +303,11 @@ export function importOverrides(jsonString) {
     }
     out[key] = { upsert: { ...upsert }, removed: [...new Set(removed)] }
   }
-  commit(out)
+  await api('/api/admin/import', { method: 'POST', body: out })
+  commit(parseOverrides(out))
 }
 
 export function subscribeAdmin(listener) {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
-
-onStorageKey((k) => k === OVERRIDES_KEY, emit)

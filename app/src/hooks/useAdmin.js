@@ -3,6 +3,7 @@ import * as admin from '../lib/admin.js'
 
 // courses / paths are stable arrays between changes (see lib/admin.js).
 // Changes are applied to the rest of the site after a page reload (needsReload).
+// Every action returns a Promise that rejects with a friendly message.
 export function useAdmin() {
   const courses = useSyncExternalStore(admin.subscribeAdmin, admin.getAdminCourses, admin.getAdminCourses)
   const paths = useSyncExternalStore(admin.subscribeAdmin, admin.getAdminPaths, admin.getAdminPaths)
@@ -23,5 +24,6 @@ export function useAdmin() {
     exportCoursesJson: admin.exportCoursesJson,
     exportPathsJson: admin.exportPathsJson,
     importOverrides: admin.importOverrides,
+    getAdminStats: admin.getAdminStats,
   }
 }
