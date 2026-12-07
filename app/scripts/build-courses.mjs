@@ -15,14 +15,11 @@ const SAMPLE_PATH = resolve(here, 'sample-courses.json')
 const OUT_PATH = resolve(APP, 'src/data/courses.json')
 const PATHS_PATH = resolve(APP, 'src/data/paths.json')
 
-export const CATEGORY_SLUGS = [
-  'development', 'coding', 'ui-ux', 'data-science', 'ai-ml', 'cybersecurity', 'cloud', 'math', 'software', 'science',
-  'business', 'project-management', 'marketing', 'design', 'photography', 'music', 'film', 'fitness',
-]
-const LEVELS = ['Beginner', 'Intermediate', 'Advanced', 'Mixed']
-const TYPES = ['Professional Certificate', 'Specialization', 'Course', 'Guided Project', 'Video Series', 'Bootcamp']
-const PRICES = ['Free', 'Paid', 'Free to audit', null]
-const SOURCES = ['csv', 'legacy-site', 'sample']
+import {
+  CATEGORY_SLUGS, COURSE_FIELDS as FIELDS, COURSE_LEVELS as LEVELS, COURSE_TYPES as TYPES, courseIssues, pathIssues,
+} from '../src/lib/validation.js'
+
+export { CATEGORY_SLUGS }
 
 // ---------------------------------------------------------------------------
 // Category inference: keyword rules matched against the title and the first
@@ -326,44 +323,19 @@ function loadSample() {
 // ---------------------------------------------------------------------------
 // Validation: fail loudly
 // ---------------------------------------------------------------------------
-const FIELDS = ['id', 'title', 'provider', 'platform', 'url', 'description', 'skills', 'categories', 'level', 'type', 'duration', 'rating', 'reviewCount', 'price', 'image', 'source']
-
+// Per-record rules live in src/lib/validation.js (shared with the admin page);
+// this adds the checks across the whole list.
 export function validate(courses) {
   const errors = []
   const ids = new Set()
   const urls = new Map()
   for (const c of courses) {
     const at = `course "${c.id ?? c.title ?? '?'}" (${c.source})`
-    for (const f of FIELDS) if (!(f in c)) errors.push(`${at}: missing field "${f}"`)
-    for (const f of Object.keys(c)) if (!FIELDS.includes(f)) errors.push(`${at}: unknown field "${f}"`)
-    for (const f of ['id', 'title', 'provider', 'platform', 'url']) {
-      if (typeof c[f] !== 'string' || !c[f].trim()) errors.push(`${at}: "${f}" must be a non-empty string`)
-    }
-    if (typeof c.id === 'string' && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(c.id)) errors.push(`${at}: id is not kebab-case`)
+    for (const [field, message] of courseIssues(c)) errors.push(`${at}: ${field}: ${message}`)
     if (ids.has(c.id)) errors.push(`${at}: duplicate id`)
     ids.add(c.id)
-    try {
-      const u = new URL(c.url)
-      if (u.protocol !== 'https:') errors.push(`${at}: url must be https`)
-    } catch {
-      errors.push(`${at}: invalid url "${c.url}"`)
-    }
     if (urls.has(c.url)) errors.push(`${at}: duplicate url (also ${urls.get(c.url)})`)
     urls.set(c.url, c.id)
-    if (!Array.isArray(c.skills) || !c.skills.length || c.skills.some((s) => typeof s !== 'string' || s !== s.trim() || !s)) errors.push(`${at}: skills must be a non-empty array of trimmed strings`)
-    else if (new Set(c.skills).size !== c.skills.length) errors.push(`${at}: duplicate skills`)
-    if (!Array.isArray(c.categories) || !c.categories.length) errors.push(`${at}: needs at least one category`)
-    else for (const k of c.categories) if (!CATEGORY_SLUGS.includes(k)) errors.push(`${at}: unknown category "${k}"`)
-    if (!LEVELS.includes(c.level)) errors.push(`${at}: invalid level "${c.level}"`)
-    if (!TYPES.includes(c.type)) errors.push(`${at}: invalid type "${c.type}"`)
-    if (!PRICES.includes(c.price)) errors.push(`${at}: invalid price "${c.price}"`)
-    if (!SOURCES.includes(c.source)) errors.push(`${at}: invalid source "${c.source}"`)
-    if (c.rating !== null && !(typeof c.rating === 'number' && c.rating >= 0 && c.rating <= 5)) errors.push(`${at}: rating must be 0-5 or null`)
-    if (c.reviewCount !== null && !Number.isInteger(c.reviewCount)) errors.push(`${at}: reviewCount must be an integer or null`)
-    if (c.description !== null && typeof c.description !== 'string') errors.push(`${at}: description must be string or null`)
-    if (c.duration !== null && typeof c.duration !== 'string') errors.push(`${at}: duration must be string or null`)
-    if (c.image !== null && !(typeof c.image === 'string' && c.image.startsWith('/images/'))) errors.push(`${at}: image must be /images/... or null`)
-    if (/[\u0080-\u009f�]/.test(JSON.stringify(c))) errors.push(`${at}: contains broken-encoding characters`)
   }
   for (const slug of CATEGORY_SLUGS) {
     const n = courses.filter((c) => c.categories?.includes(slug)).length
@@ -375,48 +347,17 @@ export function validate(courses) {
 // ---------------------------------------------------------------------------
 // Learning paths (src/data/paths.json, CONTRACT.md section 11)
 // ---------------------------------------------------------------------------
-const PATH_FIELDS = ['id', 'title', 'description', 'goal', 'level', 'categories', 'icon', 'steps']
-const STEP_FIELDS = ['courseId', 'title', 'note', 'optional']
-const PATH_LEVELS = ['Beginner', 'Intermediate', 'Advanced']
-
 /** Returns a list of error strings; empty when every path is valid. */
 export function validatePaths(paths, courseIds) {
-  const errors = []
-  const known = new Set(courseIds)
   if (!Array.isArray(paths)) return ['paths.json must be an array']
+  const errors = []
   if (paths.length < 6 || paths.length > 8) errors.push(`expected 6-8 paths, found ${paths.length}`)
   const ids = new Set()
   for (const p of paths) {
     const at = `path "${p?.id ?? '?'}"`
-    for (const f of PATH_FIELDS) if (!(f in p)) errors.push(`${at}: missing field "${f}"`)
-    for (const f of Object.keys(p)) if (!PATH_FIELDS.includes(f)) errors.push(`${at}: unknown field "${f}"`)
-    if (typeof p.id !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(p.id)) errors.push(`${at}: id must be kebab-case`)
-    if (ids.has(p.id)) errors.push(`${at}: duplicate path id`)
-    ids.add(p.id)
-    for (const f of ['title', 'description', 'goal', 'icon']) {
-      if (typeof p[f] !== 'string' || !p[f].trim()) errors.push(`${at}: "${f}" must be a non-empty string`)
-    }
-    if (typeof p.icon === 'string' && !p.icon.startsWith('fa-')) errors.push(`${at}: icon must be a Font Awesome class like "fa-code"`)
-    if (!PATH_LEVELS.includes(p.level)) errors.push(`${at}: invalid level "${p.level}"`)
-    if (!Array.isArray(p.categories) || !p.categories.length) errors.push(`${at}: needs at least one category`)
-    else for (const k of p.categories) if (!CATEGORY_SLUGS.includes(k)) errors.push(`${at}: unknown category "${k}"`)
-    if (!Array.isArray(p.steps)) {
-      errors.push(`${at}: steps must be an array`)
-      continue
-    }
-    if (p.steps.length < 4 || p.steps.length > 6) errors.push(`${at}: expected 4-6 steps, found ${p.steps.length}`)
-    if (!p.steps.some((s) => s.optional === false)) errors.push(`${at}: needs at least one required step`)
-    const stepCourses = new Set()
-    p.steps.forEach((s, i) => {
-      const sat = `${at} step ${i + 1}`
-      for (const f of STEP_FIELDS) if (!(f in s)) errors.push(`${sat}: missing field "${f}"`)
-      for (const f of Object.keys(s)) if (!STEP_FIELDS.includes(f)) errors.push(`${sat}: unknown field "${f}"`)
-      if (!known.has(s.courseId)) errors.push(`${sat}: unknown courseId "${s.courseId}"`)
-      if (stepCourses.has(s.courseId)) errors.push(`${sat}: course "${s.courseId}" appears twice in this path`)
-      stepCourses.add(s.courseId)
-      for (const f of ['title', 'note']) if (typeof s[f] !== 'string' || !s[f].trim()) errors.push(`${sat}: "${f}" must be a non-empty string`)
-      if (typeof s.optional !== 'boolean') errors.push(`${sat}: optional must be true or false`)
-    })
+    for (const [field, message] of pathIssues(p, courseIds)) errors.push(`${at}: ${field}: ${message}`)
+    if (ids.has(p?.id)) errors.push(`${at}: duplicate path id`)
+    ids.add(p?.id)
   }
   return errors
 }

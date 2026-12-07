@@ -1,6 +1,9 @@
 // Course data access. All functions are synchronous and pure (CONTRACT.md section 3).
-// Derived data (indexes, skill counts, platform list, insights) is computed once at module load.
+// Derived data (indexes, skill counts, platform list, insights) is computed once at module load,
+// after applying the admin overrides (CONTRACT.md section 20), so changes need a page reload.
 import rawCourses from '../data/courses.json'
+import { mergeSection, readOverrides } from './overrides.js'
+import { courseIssues } from './validation.js'
 
 const CATEGORIES = [
   ['development', 'Development', 'technical', 'fa-code'],
@@ -65,7 +68,7 @@ const RECOMMEND_KEYS = ['level', 'limit']
 // ---------------------------------------------------------------------------
 // Memoized derived data
 // ---------------------------------------------------------------------------
-const courses = rawCourses
+const courses = mergeSection(rawCourses, readOverrides().courses, (c) => courseIssues(c).length === 0, 'course')
 const byId = new Map(courses.map((c) => [c.id, c]))
 const categoryBySlug = new Map(CATEGORIES.map((c) => [c.slug, c]))
 
