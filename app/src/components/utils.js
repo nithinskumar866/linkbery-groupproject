@@ -36,6 +36,13 @@ export function formatDate(iso) {
   return d.toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' })
 }
 
+/** "2026-11" -> "November 2026" */
+export function formatMonth(ym) {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ''))
+  if (!m) return ''
+  return new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+}
+
 /** "Harvard University" -> "HU", "edX" -> "ED" */
 export function initials(name) {
   if (!name) return '?'

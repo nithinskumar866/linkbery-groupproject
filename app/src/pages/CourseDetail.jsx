@@ -3,9 +3,13 @@ import { getCourseById, getRelatedCourses } from '../lib/courses.js'
 import { getPathsForCourse } from '../lib/paths.js'
 import CompareButton from '../components/CompareButton.jsx'
 import CourseThumb from '../components/CourseThumb.jsx'
+import NotesCard from '../components/NotesCard.jsx'
 import PriceBadge from '../components/PriceBadge.jsx'
 import { StatusControl } from '../components/ProgressStatus.jsx'
+import ReviewsSection from '../components/ReviewsSection.jsx'
 import SaveButton from '../components/SaveButton.jsx'
+import WatchButton from '../components/WatchButton.jsx'
+import { useAuth } from '../hooks/useAuth.js'
 import { categoryName, formatCount, formatNumber, formatRating, usePageTitle } from '../components/utils.js'
 import NotFound from './NotFound.jsx'
 import { SectionHead, Wrap } from './parts.jsx'
@@ -56,6 +60,7 @@ function PathSteps({ path, course }) {
 export default function CourseDetail() {
   const { id } = useParams()
   const course = getCourseById(id)
+  const { user } = useAuth()
   usePageTitle(course ? course.title : 'Course not found')
 
   if (!course) {
@@ -178,6 +183,10 @@ export default function CourseDetail() {
                 <SaveButton courseId={course.id} courseTitle={course.title} variant="full" />
                 <CompareButton courseId={course.id} courseTitle={course.title} variant="full" />
               </div>
+              <div className="pg-side-watch">
+                <WatchButton courseId={course.id} courseTitle={course.title} className="pg-btn-block" />
+                <p className="pg-side-note">Get an alert on Linkbery when the price changes or the course becomes free.</p>
+              </div>
               <div className="pg-side-status">
                 <p className="pg-side-label" aria-hidden="true">
                   Your progress
@@ -236,6 +245,8 @@ export default function CourseDetail() {
             </dl>
           </section>
 
+          {user && <NotesCard courseId={course.id} courseTitle={course.title} />}
+
           {paths.length > 0 && (
             <section aria-labelledby="detail-paths">
               <h2 id="detail-paths" className="pg-h3">
@@ -248,6 +259,8 @@ export default function CourseDetail() {
               </div>
             </section>
           )}
+
+          <ReviewsSection course={course} />
 
           {related.length > 0 && (
             <section aria-labelledby="detail-similar">
