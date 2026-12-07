@@ -29,7 +29,9 @@ courses: every "Go to course" button takes you to the provider to enrol.
 | **Public profile** | Share a learning profile at `/u/<username>` with your completed courses, skills, path progress and reviews. |
 | **Admin** | Admins can add, edit or remove courses and learning paths, and export the data as JSON. |
 | **Installable app** | Install Linkbery on a phone or desktop. Course browsing works offline. |
-| **Accounts** | Register, log in, save courses and edit your profile and photo. |
+| **Profile dashboard** | One page with tabs for saved courses, Planning, In progress, Completed, paths, reviews, notes, plans and watched courses, each with a count. |
+| **Quick search** | Press Ctrl+K (or `/`) anywhere to jump to a course, learning path or page. |
+| **Accounts** | Register, log in, save courses, edit your profile and photo, change your password or delete your account. If you used the earlier browser-only version, your saved courses and progress can be imported into your account. |
 
 The site works on phones down to 360px wide and has a light theme (default) and a dark theme.
 
@@ -46,6 +48,22 @@ The site works on phones down to 360px wide and has a light theme (default) and 
 | Compare | Learning path |
 |---|---|
 | ![Compare courses](docs/screenshots/compare.png) | ![Learning path with progress](docs/screenshots/learning-path.png) |
+
+| Skill gap finder | Study planner |
+|---|---|
+| ![Skill gap results with missing skills](docs/screenshots/skill-gap.png) | ![Week-by-week study plan with calendar download](docs/screenshots/planner.png) |
+
+| Student reviews | Price alerts |
+|---|---|
+| ![Reviews with rating breakdown](docs/screenshots/reviews.png) | ![Notifications for watched courses](docs/screenshots/notifications.png) |
+
+| Profile dashboard | Public profile |
+|---|---|
+| ![Profile with tabs for saved, progress, reviews, notes and plans](docs/screenshots/profile.png) | ![Shareable public learning profile](docs/screenshots/public-profile.png) |
+
+| Admin |
+|---|
+| ![Admin course management](docs/screenshots/admin.png) |
 
 <p align="center"><img src="docs/screenshots/mobile.png" alt="Home page on a phone" width="300"></p>
 
