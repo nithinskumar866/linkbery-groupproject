@@ -104,7 +104,9 @@ Inside `app/`:
 | `src/pages/` | One component per page |
 | `scripts/` | The course data build script and extra course data |
 
-Two documents describe how the app is put together:
+**Full project documentation:** [`docs/PROJECT.md`](docs/PROJECT.md) covers the frontend, backend, data model, API, security and deployment.
+
+Other documents describe the parts in detail:
 
 - [`app/CONTRACT.md`](app/CONTRACT.md): the course data format and every function the UI can call.
 - [`app/DESIGN.md`](app/DESIGN.md): the visual design rules, so new pages match the rest of the site.
