@@ -1,4 +1,5 @@
 import { Link, useParams } from 'react-router-dom'
+import { CalendarDays } from 'lucide-react'
 import { getCourseById } from '../lib/courses.js'
 import { getPathById, getPathProgress } from '../lib/paths.js'
 import { useAuth } from '../hooks/useAuth.js'
@@ -12,6 +13,7 @@ import { categoryName, formatCount, formatRating, usePageTitle } from '../compon
 import NotFound from './NotFound.jsx'
 import { Meter, Wrap } from './parts.jsx'
 import { byline } from './format.js'
+import { ICON } from './iconProps.js'
 
 function StepCourse({ course }) {
   const r = formatRating(course.rating)
@@ -72,6 +74,11 @@ export default function PathDetail() {
         crumbs={[{ label: 'Home', to: '/' }, { label: 'Learning paths', to: '/paths' }, { label: path.title }]}
         title={path.title}
         desc={path.description}
+        aside={
+          <Link className="btn btn-primary pg-btn-lg" to={`/paths/${encodeURIComponent(path.id)}/plan`}>
+            <CalendarDays {...ICON} /> Plan my schedule
+          </Link>
+        }
       >
         <div className="pg-path-summary">
           <dl className="pg-path-facts">

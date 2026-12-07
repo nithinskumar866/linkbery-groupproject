@@ -362,6 +362,28 @@ export default function Home() {
         </Wrap>
       </section>
 
+      <section className="pg-section pg-home-gap" aria-labelledby="home-gap-h">
+        <Wrap>
+          <div className="pg-cta">
+            <div className="pg-cta-text">
+              <p className="pg-eyebrow">New: skill gap finder</p>
+              <h2 id="home-gap-h" className="pg-cta-title">
+                Have a job ad in mind?
+              </h2>
+              <p>
+                Paste the job description and AI skill matching lists the skills it asks for, shows which ones you already
+                have and suggests courses for the rest.
+              </p>
+            </div>
+            <div className="pg-cta-actions">
+              <Link className="btn btn-primary pg-btn-lg" to="/skill-gap">
+                Find my skill gap
+              </Link>
+            </div>
+          </div>
+        </Wrap>
+      </section>
+
       {paths.length > 0 && (
         <section className="pg-band pg-section" aria-labelledby="home-paths-h">
           <Wrap>
