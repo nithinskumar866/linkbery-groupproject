@@ -58,6 +58,16 @@ describe('api()', () => {
     expect(isNetworkError(err)).toBe(true)
   })
 
+  it('treats a bare gateway error from a proxy as the API being unreachable', async () => {
+    stubFetch(async () => ({ status: 502, ok: false, text: async () => '' }))
+    const err = await api('/api/auth/me').catch((e) => e)
+    expect(err).toMatchObject({ status: 502, code: 'NETWORK', message: NETWORK_MESSAGE })
+    expect(isNetworkError(err)).toBe(true)
+    // The API's own 503 (with its error body) stays as it is.
+    stubFetch(async () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Database is starting.' } }))
+    await expect(api('/api/x')).rejects.toMatchObject({ status: 503, code: 'UNAVAILABLE', message: 'Database is starting.' })
+  })
+
   it('times out as a network error, but a caller abort stays an AbortError', async () => {
     stubFetch((path, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))))
     await expect(api('/api/slow', { timeoutMs: 20 })).rejects.toMatchObject({ code: 'NETWORK' })

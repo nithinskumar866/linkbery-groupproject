@@ -112,6 +112,11 @@ export async function api(path, { method = 'GET', body, signal, timeoutMs = 1500
 
   const info = data && typeof data === 'object' && data.error && typeof data.error === 'object' ? data.error : {}
   const status = res.status
+  // A gateway error without the API's own error body means a proxy or host
+  // answered because the API itself is down: treat it like a network failure.
+  if ((status === 502 || status === 503 || status === 504) && !info.code) {
+    throw new ApiError({ status, code: 'NETWORK', message: NETWORK_MESSAGE })
+  }
   let code = typeof info.code === 'string' ? info.code : CODE_BY_STATUS[status] || 'INTERNAL'
   let message = typeof info.message === 'string' && info.message.trim() ? info.message : DEFAULT_MESSAGES[status] || FALLBACK_MESSAGE
   const fields = info.fields && typeof info.fields === 'object' ? info.fields : null
