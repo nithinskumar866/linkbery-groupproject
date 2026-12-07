@@ -25,8 +25,9 @@ courses: every "Go to course" button takes you to the provider to enrol.
 
 The site works on phones down to 360px wide and has a light theme (default) and a dark theme.
 
-> **Note:** login is a demo. There is no server: accounts, saved courses and progress
-> are stored in your browser's `localStorage`, on this device only. Don't use a real password.
+> **Accounts** are stored by the Linkbery API (`backend/`, Node.js + Express + MongoDB),
+> so saved courses, progress, notes and plans follow you to any device. Browsing and
+> search keep working even when the API is down.
 
 ## Screenshots
 
@@ -42,21 +43,25 @@ The site works on phones down to 360px wide and has a light theme (default) and 
 
 ## Getting started
 
-You need [Node.js](https://nodejs.org/) 20 or newer.
+You need [Node.js](https://nodejs.org/) 22 or newer.
 
 ```bash
 git clone https://github.com/nithinskumar866/linkbery-groupproject.git
-cd linkbery-groupproject/app
-npm install
+cd linkbery-groupproject
+npm run install:all
 npm run dev
 ```
 
-Then open http://localhost:5173.
+This starts the API on http://localhost:4000 and the app on http://localhost:5183
+(open that one). In development the API uses a built-in local MongoDB, so nothing
+else needs installing; see [`backend/README.md`](backend/README.md).
+
+Commands in `app/`:
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Start the development server |
-| `npm test` | Run the unit tests (67 tests, Vitest) |
+| `npm run dev` | Start the development server (port 5183; `/api` goes to the API on port 4000) |
+| `npm test` | Run the unit tests (Vitest) |
 | `npm run lint` | Check the code (oxlint) |
 | `npm run build` | Build the production site into `app/dist/` |
 | `npm run data` | Rebuild the course list from the source data |
@@ -67,13 +72,14 @@ Then open http://localhost:5173.
 - Plain CSS with design tokens (`app/src/styles/tokens.css`)
 - **Lucide** icons and the Plus Jakarta Sans font
 - **Vitest** for tests
-- No backend: course data is a JSON file, and user data lives in `localStorage`
+- **Node.js + Express + MongoDB** API in `backend/` for accounts and user data; the course catalogue stays a JSON file in the app
 
 ## Repository layout
 
 ```
 linkbery-groupproject/
 ├── app/              the React application (see app/README.md for details)
+├── backend/          the Node.js API (see backend/README.md)
 ├── docs/screenshots/ images used in this README
 ├── legacy/           the original static HTML/CSS site, kept for reference
 └── linkbery.csv      source list of Coursera courses
@@ -84,7 +90,7 @@ Inside `app/`:
 | Folder | Contents |
 |---|---|
 | `src/data/` | `courses.json` (generated) and `paths.json` (learning paths) |
-| `src/lib/` | Data and storage logic: search, recommendations, auth, saved courses, compare, paths, progress |
+| `src/lib/` | Data logic and the API client: search, recommendations, auth, saved courses, compare, paths, progress |
 | `src/hooks/` | React hooks over `lib/` |
 | `src/components/` | Shared UI: header, footer, course cards, filters, compare bar |
 | `src/pages/` | One component per page |
@@ -113,11 +119,12 @@ To add a course or a learning path, see [`app/README.md`](app/README.md#adding-c
 
 `npm run build` produces a static site in `app/dist/` that any static host can serve.
 Single-page app routing is already configured for **Vercel** (`app/vercel.json`) and
-**Netlify** (`app/public/_redirects`).
+**Netlify** (`app/public/_redirects`). The host must also forward `/api/*` to the API;
+see [`app/README.md`](app/README.md#deploying).
 
 ## Known limitations
 
-- Login is demo-only and data doesn't sync between devices.
+- The compare list and the theme are kept per browser.
 - Only Coursera courses have ratings, so the other platforms show "n/a" in Insights.
 - Four degree programmes in `linkbery.csv` are skipped because their rows contain
   inconsistent data.

@@ -37,10 +37,11 @@ content; every "Go to course" button links out to the provider.
   adjust each course's estimated hours, and get a finish date, a week-by-week
   timeline and a calendar file (`.ics`) to import. Plans can be saved to your
   profile; guests see a preview.
-- **Public learning profile** (`/profile/share`): choose a headline, a short bio
-  and what to show, then copy a link (`/u/<name>?p=…`). The link carries the
-  profile itself, so it works without a server; anyone with it sees completed
-  courses, courses in progress, path progress, skills and reviews.
+- **Public learning profile** (`/profile/share`): pick a username, choose a
+  headline, a short bio and what to show, then make the profile public and copy
+  the link (`/u/<username>`). Anyone with it sees completed courses, courses in
+  progress, path progress, skills and reviews. Old round 3 links (`/u/<name>?p=…`)
+  still open, because they carry the profile themselves.
 - **Student reviews**: rate and review a course on its page (one review per
   person, editable), sort reviews and mark them helpful. They are kept separate
   from the provider's rating.
@@ -51,8 +52,9 @@ content; every "Go to course" button links out to the provider.
   `/notifications`.
 - **Admin** (`/admin`): edit, add, remove and restore courses and learning paths,
   export the merged `courses.json` / `paths.json`, import or reset changes.
-  Changes are stored in this browser and apply after a reload. This is a demo
-  admin: any logged-in user can open it; a real site would restrict it to staff.
+  Only accounts with the admin role can open it (the API makes the emails in
+  `ADMIN_EMAILS` admins). Changes are stored on the server and apply for everyone
+  after a reload.
 - **Installable app**: Linkbery can be installed from the browser ("Install app"
   in the account menu or footer) and keeps working offline for pages and course
   data it has already loaded.
@@ -61,11 +63,15 @@ content; every "Go to course" button links out to the provider.
 - **Quick search**: press Ctrl+K (or `/`) anywhere to jump to a course, path or page.
 - Light theme (default) and dark theme; works on phones down to 360px wide.
 
-> **Demo login: data stays in this browser.** Linkbery has no database. Accounts,
-> hashed passwords, saved courses, progress, reviews, notes, plans, alerts and
-> admin changes are stored in your browser's `localStorage`, on this device only.
-> Don't reuse a real password. The compare list works without an account. The
-> only thing sent to a server is the job description on the skill gap page.
+> **Accounts live on Linkbery's server.** The API in `../backend` (Node.js,
+> Express, MongoDB) stores accounts (bcrypt-hashed passwords, httpOnly session
+> cookie), saved courses, progress, notes, plans, the watchlist and alerts,
+> reviews, public profiles and admin changes. The compare list and the theme stay
+> in this browser's `localStorage` and work without an account. If the server
+> can't be reached the site still opens (after at most about 4 seconds) with the
+> bundled course data, so browsing and search keep working; account actions show
+> a friendly error. After logging in, data saved in this browser by older
+> versions can be imported once from a banner.
 
 ## Routes
 
@@ -79,20 +85,21 @@ content; every "Go to course" button links out to the provider.
 | `/paths/:id/plan` | Study planner |
 | `/skill-gap` | Skill gap finder |
 | `/recommend`, `/insights` | Recommendations, platform insights |
-| `/u/:slug?p=…` | Public learning profile (shared link) |
-| `/login`, `/register` | Demo accounts |
+| `/u/:username` (and old `/u/:slug?p=…` links) | Public learning profile |
+| `/login`, `/register` | Accounts |
 | `/profile`, `/profile/edit`, `/profile/share` * | Your profile, settings and public profile |
 | `/notifications` * | Price alerts |
-| `/admin`, `/admin/courses/new`, `/admin/courses/:id`, `/admin/paths/new`, `/admin/paths/:id` * | Demo admin |
+| `/admin`, `/admin/courses/new`, `/admin/courses/:id`, `/admin/paths/new`, `/admin/paths/:id` * | Admin (admins only) |
 | `/about`, `/contact` | Static pages |
 
 \* login required
 
 ## AI skill matching setup
 
-The skill gap finder calls `POST /api/skill-gap`, which forwards the job text to
-an [Ollama](https://ollama.com) server (model `llama3.1:8b` by default). The
-browser never sees the server address or key. Configure it with:
+The skill gap finder calls `POST /api/skill-gap` on the backend, which forwards
+the job text to an [Ollama](https://ollama.com) server (model `llama3.1:8b` by
+default). The browser never sees the server address or key. Configure it in
+`backend/.env`:
 
 | Variable | Required | Meaning |
 |---|---|---|
@@ -100,22 +107,37 @@ browser never sees the server address or key. Configure it with:
 | `OLLAMA_MODEL` | no | Model name, default `llama3.1:8b` |
 | `OLLAMA_API_KEY` | no | Sent as a Bearer token when your Ollama host needs one |
 
-- **Locally:** put them in `app/.env.local` (see `.env.example`); `npm run dev`
-  serves `/api/skill-gap` through the same handler.
-- **Production (Vercel):** add them under Project Settings → Environment
-  Variables; `api/skill-gap.js` runs as a serverless function.
 
 Without `OLLAMA_URL` (or if the AI service is slow or down) the page falls back
 to basic keyword matching and shows a notice.
 
 ## Getting started
 
-Requires Node.js 20+.
+Requires Node.js 22+. The app talks to the API in `../backend`; in development
+Vite forwards `/api` to `http://localhost:4000` (override with `LINKBERY_API`).
+
+Run both from the repository root:
 
 ```bash
-cd app
-npm install
-npm run dev      # start the dev server (http://localhost:5173)
+npm run install:all
+npm run dev      # API on :4000, app on http://localhost:5183
+```
+
+Or separately, in two terminals:
+
+```bash
+cd backend && npm install && npm run dev     # API on http://localhost:4000
+cd app && npm install && npm run dev         # app on http://localhost:5183
+```
+
+Use port 5183 (the default here): the API only accepts writes from the origins
+in its `CLIENT_ORIGIN` setting, which defaults to `http://localhost:5183`. The
+API makes the addresses in `ADMIN_EMAILS` admins when they register or log in.
+
+App commands (in `app/`):
+
+```bash
+npm run dev      # start the dev server (http://localhost:5183)
 npm test         # run the unit tests (Vitest)
 npm run lint     # lint (oxlint)
 npm run build    # production build into dist/
@@ -168,13 +190,13 @@ app/
 ├── DESIGN.md              visual design rules for the interface
 ├── index.html
 ├── public/                static files: images, platform logos, icons, manifest, service worker (sw.js), _redirects
-├── api/, server/          the /api/skill-gap function and its handler (AI skill matching)
-├── vercel.json            SPA rewrite for Vercel
+├── vercel.json            SPA rewrite for Vercel (the /api rewrite is described under Deploying)
 ├── scripts/               data build script and sample data
 └── src/
     ├── data/              courses.json, paths.json (generated / hand-written data)
-    ├── lib/               data + storage logic: courses, auth, saved, compare, paths, progress,
-    │                      skillGap, planner, publicProfile, reviews, notes, watch, admin
+    ├── lib/               data logic and the API client: api, session, auth, courses, saved, compare,
+    │                      paths, progress, skillGap, planner, publicProfile, reviews, notes, watch,
+    │                      admin, migration
     ├── hooks/             React hooks over lib/ (useAuth, useSaved, useProgress, usePlans, useReviews, ...)
     ├── components/        reusable UI (Header, CourseCard, CourseResult, FilterPanel, CompareTray, ...)
     ├── pages/             one component per route
@@ -184,7 +206,9 @@ app/
 ```
 
 The UI only reads data through the functions in `src/lib` (documented in
-`CONTRACT.md`) and never touches `courses.json` or `localStorage` directly.
+`CONTRACT.md`) and never touches `courses.json`, `localStorage` or `fetch`
+directly. Account writes are optimistic: the screen updates at once, and if the
+server refuses, the change is undone and a message explains why.
 
 ## Deploying
 
@@ -194,7 +218,17 @@ app, the host must serve `index.html` for every route so deep links like
 
 - **Vercel**: `vercel.json` rewrites all routes to `/index.html`.
 - **Netlify**: `public/_redirects` (`/* /index.html 200`) is copied into `dist/`.
-  The skill gap API is a Vercel function; on other hosts the page uses basic matching.
+
+The app calls the API on the same origin (`/api/...`), so the host must also
+forward `/api/*` to wherever the backend runs. This is left for when the hosting
+is chosen (JSON has no comments, so the note lives here):
+
+- **Vercel**: add this rewrite to `vercel.json`, before the SPA rewrite:
+  `{ "source": "/api/(.*)", "destination": "https://<BACKEND_URL>/api/$1" }`
+- **Netlify**: uncomment the `/api/*` line at the top of `public/_redirects`.
+
+Also set the backend's `CLIENT_ORIGIN` to the site's address and
+`COOKIE_SECURE=true`.
 
 The production build registers a service worker (`public/sw.js`) for offline use
 and installation. After a deploy, open tabs show "Update available" with a
@@ -206,7 +240,7 @@ The app has two layers with a fixed interface between them, documented in
 [`CONTRACT.md`](./CONTRACT.md):
 
 - **Data and logic** (`src/data`, `src/lib`, `src/hooks`, `scripts`): course data,
-  search, recommendations, demo auth, saved courses, compare, paths and progress.
+  search, recommendations, the API client, auth, saved courses, compare, paths and progress.
 - **Interface** (`src/components`, `src/pages`, `src/styles`): everything the user
   sees. It reads data only through the functions in `src/lib` and the hooks.
 
