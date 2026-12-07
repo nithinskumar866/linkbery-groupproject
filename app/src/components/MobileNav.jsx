@@ -4,7 +4,8 @@ import { useAuth } from '../hooks/useAuth.js'
 import { useCompare } from '../hooks/useCompare.js'
 import Avatar from './Avatar.jsx'
 import Wordmark from './Wordmark.jsx'
-import { LogOut, Moon, Sun, X } from './icons.js'
+import { LogOut, MonitorDown, Moon, Sun, X } from './icons.js'
+import { installApp, usePwa } from './pwa.js'
 import { SHEET_NAV, categoryGroups, isNavActive } from './nav.js'
 import { useDialog } from './useDialog.js'
 
@@ -15,6 +16,7 @@ export default function MobileNav({ open, onClose, theme, onToggleTheme }) {
   const navigate = useNavigate()
   const { user, logOut } = useAuth()
   const { compareIds } = useCompare()
+  const { canInstall } = usePwa()
   useDialog(ref, open, onClose)
 
   if (!open) return null
@@ -102,8 +104,23 @@ export default function MobileNav({ open, onClose, theme, onToggleTheme }) {
                     </Link>
                   </li>
                   <li>
+                    <Link to="/notifications" className={`sheet-link ${pathname === '/notifications' ? 'is-active' : ''}`} onClick={onClose}>
+                      Notifications
+                    </Link>
+                  </li>
+                  <li>
+                    <Link to="/profile/share" className={`sheet-link ${pathname === '/profile/share' ? 'is-active' : ''}`} onClick={onClose}>
+                      Share profile
+                    </Link>
+                  </li>
+                  <li>
                     <Link to="/profile/edit" className={`sheet-link ${pathname === '/profile/edit' ? 'is-active' : ''}`} onClick={onClose}>
                       Edit profile
+                    </Link>
+                  </li>
+                  <li>
+                    <Link to="/admin" className={`sheet-link ${pathname.startsWith('/admin') ? 'is-active' : ''}`} onClick={onClose}>
+                      Admin
                     </Link>
                   </li>
                 </>
@@ -124,6 +141,18 @@ export default function MobileNav({ open, onClose, theme, onToggleTheme }) {
             {dark ? <Sun /> : <Moon />}
             {dark ? 'Light theme' : 'Dark theme'}
           </button>
+          {canInstall && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                onClose()
+                installApp()
+              }}
+            >
+              <MonitorDown /> Install app
+            </button>
+          )}
           {user && (
             <button type="button" className="btn btn-ghost" onClick={onLogout}>
               <LogOut /> Log out

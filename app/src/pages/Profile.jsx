@@ -1,12 +1,18 @@
 import { useId, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Bookmark, CalendarClock, CircleCheck, CirclePlay, LogOut, Pencil, Route } from 'lucide-react'
+import { Bell, Bookmark, CalendarClock, CalendarDays, CircleCheck, CirclePlay, LogOut, NotebookPen, Pencil, Route, Share2, Star } from 'lucide-react'
 import { getCourseById } from '../lib/courses.js'
 import { getAllPaths } from '../lib/paths.js'
 import { STATUSES } from '../lib/progress.js'
+import { getReviewsByUser, subscribeReviews } from '../lib/reviews.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useProgress } from '../hooks/useProgress.js'
 import { useSaved } from '../hooks/useSaved.js'
+import { useNotes } from '../hooks/useNotes.js'
+import { usePlans } from '../hooks/usePlans.js'
+import { useWatch } from '../hooks/useWatch.js'
+import { useStoreTick } from '../components/useStoreTick.js'
+import { MyNotes, MyPlans, MyReviews, MyWatching } from './ProfileTabs.jsx'
 import Avatar from '../components/Avatar.jsx'
 import CourseList from '../components/CourseList.jsx'
 import { STATUS_META } from '../components/statusMeta.js'
@@ -14,8 +20,8 @@ import { formatDate, usePageTitle } from '../components/utils.js'
 import { Empty, PathTile, Wrap } from './parts.jsx'
 import { ICON } from './iconProps.js'
 
-const TABS = ['saved', ...STATUSES, 'paths']
-const LABEL = { saved: 'Saved', paths: 'Paths' }
+const TABS = ['saved', ...STATUSES, 'paths', 'reviews', 'notes', 'plans', 'watching']
+const LABEL = { saved: 'Saved', paths: 'Paths', reviews: 'Reviews', notes: 'Notes', plans: 'Plans', watching: 'Watching' }
 const tabLabel = (t) => LABEL[t] || STATUS_META[t]?.label || t
 
 const EMPTY = {
@@ -24,6 +30,14 @@ const EMPTY = {
   'in-progress': { icon: CirclePlay, title: 'Nothing in progress', hint: 'Courses you are taking show up here.' },
   completed: { icon: CircleCheck, title: 'Nothing completed yet', hint: 'Finished courses show up here.' },
   paths: { icon: Route, title: 'No paths started', hint: 'Set a status on any course in a learning path to start tracking it.' },
+  reviews: { icon: Star, title: 'No reviews yet', hint: 'Review a course from the reviews section on its page.' },
+  notes: { icon: NotebookPen, title: 'No notes yet', hint: 'Use My notes on any course page to keep private notes.' },
+  plans: { icon: CalendarDays, title: 'No study plans', hint: 'Open a learning path and select Plan my schedule.' },
+  watching: { icon: Bell, title: 'Not watching any courses', hint: 'Select Watch price on a course page to get alerts here.' },
+}
+const EMPTY_LINK = {
+  paths: ['/paths', 'Browse learning paths'],
+  plans: ['/paths', 'Browse learning paths'],
 }
 
 export default function Profile() {
@@ -35,6 +49,10 @@ export default function Profile() {
   const navigate = useNavigate()
   const [sp, setSp] = useSearchParams()
   const tabRefs = useRef({})
+  const { notes } = useNotes()
+  const { plans } = usePlans()
+  const { watchedIds } = useWatch()
+  const reviewTick = useStoreTick(subscribeReviews)
   if (!user) return null // ProtectedRoute handles the redirect
 
   const tab = TABS.includes(sp.get('tab')) ? sp.get('tab') : 'saved'
@@ -59,7 +77,14 @@ export default function Profile() {
     saved: saved.length,
     ...Object.fromEntries(STATUSES.map((s) => [s, byStatus[s].length])),
     paths: startedPaths.length,
+    reviews: 0,
+    notes: Object.keys(notes || {}).length,
+    plans: Object.keys(plans || {}).length,
+    watching: (watchedIds || []).length,
   }
+  void reviewTick // re-read reviews when the store changes
+  const myReviews = getReviewsByUser(user.id)
+  counts.reviews = myReviews.length
   const since = formatDate(user.createdAt)
 
   const onLogout = async () => {
@@ -84,8 +109,8 @@ export default function Profile() {
   const empty = EMPTY[tab]
   const emptyNode = (
     <Empty icon={empty.icon} title={empty.title} hint={empty.hint}>
-      <Link className="btn btn-secondary" to={tab === 'paths' ? '/paths' : '/courses'}>
-        {tab === 'paths' ? 'Browse learning paths' : 'Browse courses'}
+      <Link className="btn btn-secondary" to={EMPTY_LINK[tab]?.[0] || '/courses'}>
+        {EMPTY_LINK[tab]?.[1] || 'Browse courses'}
       </Link>
     </Empty>
   )
@@ -116,6 +141,9 @@ export default function Profile() {
               </p>
             </div>
             <div className="pg-profile-actions">
+              <Link className="btn btn-secondary" to="/profile/share">
+                <Share2 {...ICON} /> Share profile
+              </Link>
               <Link className="btn btn-secondary" to="/profile/edit">
                 <Pencil {...ICON} /> Edit profile
               </Link>
@@ -156,7 +184,15 @@ export default function Profile() {
         </div>
 
         <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${tab}`} className="pg-tab-panel">
-          {tab === 'paths' ? (
+          {tab === 'reviews' ? (
+            <MyReviews reviews={myReviews} empty={emptyNode} />
+          ) : tab === 'notes' ? (
+            <MyNotes notes={notes} empty={emptyNode} />
+          ) : tab === 'plans' ? (
+            <MyPlans plans={plans} empty={emptyNode} />
+          ) : tab === 'watching' ? (
+            <MyWatching ids={watchedIds} empty={emptyNode} />
+          ) : tab === 'paths' ? (
             startedPaths.length === 0 ? (
               emptyNode
             ) : (

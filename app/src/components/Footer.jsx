@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom'
 import { LogoMark } from './Wordmark.jsx'
+import { MonitorDown } from './icons.js'
+import { installApp, usePwa } from './pwa.js'
 
 const COLUMNS = [
   {
@@ -7,6 +9,7 @@ const COLUMNS = [
     links: [
       { to: '/courses', label: 'All courses' },
       { to: '/paths', label: 'Learning paths' },
+      { to: '/skill-gap', label: 'Skill gap finder' },
       { to: '/compare', label: 'Compare' },
       { to: '/recommend', label: 'Recommendations' },
     ],
@@ -32,6 +35,7 @@ const COLUMNS = [
 
 /** Navy site footer: brand blurb, three link columns and the bottom line. */
 export default function Footer() {
+  const { canInstall } = usePwa()
   return (
     <footer className="site-footer">
       <div className="container">
@@ -42,6 +46,11 @@ export default function Footer() {
               <span>Linkbery</span>
             </Link>
             <p>Compare online courses from every major platform, then enrol with the provider.</p>
+            {canInstall && (
+              <button type="button" className="btn btn-sm footer-install" onClick={installApp}>
+                <MonitorDown /> Install app
+              </button>
+            )}
           </div>
           {COLUMNS.map((col) => (
             <nav key={col.title} className="footer-col" aria-label={col.title}>

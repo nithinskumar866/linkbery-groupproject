@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowRight, CategoryIcon, ChevronDown, GraduationCap, Route } from './icons.js'
+import { ArrowRight, CategoryIcon, ChevronDown, FileSearch, GraduationCap, Route } from './icons.js'
 import { categoryGroups } from './nav.js'
 
 /**
@@ -135,6 +135,11 @@ export default function ExploreMenu() {
             <Link role="menuitem" className="explore-foot-link" to="/paths" onClick={close}>
               <Route />
               <span>Learning paths</span>
+              <ArrowRight size={16} className="explore-foot-arrow" />
+            </Link>
+            <Link role="menuitem" className="explore-foot-link" to="/skill-gap" onClick={close}>
+              <FileSearch />
+              <span>Skill gap finder</span>
               <ArrowRight size={16} className="explore-foot-arrow" />
             </Link>
           </div>

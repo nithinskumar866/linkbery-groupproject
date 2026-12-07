@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useCompare } from '../hooks/useCompare.js'
 import ExploreMenu from './ExploreMenu.jsx'
+import NotificationBell from './NotificationBell.jsx'
 import UserMenu from './UserMenu.jsx'
 import Wordmark from './Wordmark.jsx'
 import { Menu, Moon, Search, Sun } from './icons.js'
@@ -101,6 +102,7 @@ export default function Header({ theme, onToggleTheme, menuOpen, onOpenMenu }) {
           >
             {dark ? <Sun /> : <Moon />}
           </button>
+          <NotificationBell />
           <div className="header-desktop header-user">
             <UserMenu />
           </div>

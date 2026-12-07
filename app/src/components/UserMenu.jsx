@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth.js'
 import Avatar from './Avatar.jsx'
-import { Bookmark, ChevronDown, LogOut, UserPen } from './icons.js'
+import { Bell, Bookmark, ChevronDown, LogOut, MonitorDown, Settings, Share2, UserPen } from './icons.js'
+import { installApp, usePwa } from './pwa.js'
 
 /** Avatar + name button with an account menu, or "Log in" + "Join for free" for guests. */
 export default function UserMenu() {
   const { user, logOut } = useAuth()
+  const { canInstall } = usePwa()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const buttonRef = useRef(null)
@@ -104,9 +106,31 @@ export default function UserMenu() {
           <Link role="menuitem" className="menu-item" to="/profile" onClick={close}>
             <Bookmark /> My learning and saved
           </Link>
+          <Link role="menuitem" className="menu-item" to="/notifications" onClick={close}>
+            <Bell /> Notifications
+          </Link>
+          <Link role="menuitem" className="menu-item" to="/profile/share" onClick={close}>
+            <Share2 /> Share profile
+          </Link>
           <Link role="menuitem" className="menu-item" to="/profile/edit" onClick={close}>
             <UserPen /> Edit profile
           </Link>
+          <Link role="menuitem" className="menu-item" to="/admin" onClick={close}>
+            <Settings /> Admin
+          </Link>
+          {canInstall && (
+            <button
+              role="menuitem"
+              type="button"
+              className="menu-item"
+              onClick={() => {
+                close()
+                installApp()
+              }}
+            >
+              <MonitorDown /> Install app
+            </button>
+          )}
           <div className="menu-sep" role="separator" />
           <button role="menuitem" type="button" className="menu-item" onClick={onLogout}>
             <LogOut /> Log out
