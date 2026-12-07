@@ -7,7 +7,9 @@ import { showToast } from './toast.js'
 const LABELS = { saved: ['saved course', 'saved courses'], progress: ['course with progress', 'courses with progress'], notes: ['note', 'notes'], plans: ['study plan', 'study plans'], watch: ['watched course', 'watched courses'] }
 
 function describe(counts) {
-  const parts = Object.entries(counts).map(([k, n]) => `${n} ${LABELS[k]?.[n === 1 ? 0 : 1] ?? k}`)
+  const parts = Object.entries(counts)
+    .filter(([, n]) => Number(n) > 0)
+    .map(([k, n]) => `${n} ${LABELS[k]?.[n === 1 ? 0 : 1] ?? k}`)
   if (parts.length <= 1) return parts.join('')
   return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
 }
