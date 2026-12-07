@@ -21,6 +21,14 @@ courses: every "Go to course" button takes you to the provider to enrol.
 | **Progress tracking** | Mark courses as Planning, In progress or Completed and see how far along each path you are. |
 | **Recommendations** | Describe a goal ("learn ml with python") and get matching courses with the reason each was picked. |
 | **Platform insights** | Course counts, average ratings and top skills for each platform. |
+| **Skill gap finder** | Paste a job description. AI skill matching lists the skills it asks for, shows which ones you're missing and suggests courses that cover them. When the AI service is offline, it falls back to keyword matching. |
+| **Study planner** | Turn a learning path into a week-by-week schedule based on your hours per week, then download it as a calendar file (.ics). |
+| **Student reviews** | Rate and review courses. Reviews are shared with every visitor and kept separate from the provider's rating. |
+| **Notes** | Private notes on any course, saved as you type. |
+| **Price alerts** | Watch a course and get an alert in the notification bell when it becomes free, changes price or is removed. |
+| **Public profile** | Share a learning profile at `/u/<username>` with your completed courses, skills, path progress and reviews. |
+| **Admin** | Admins can add, edit or remove courses and learning paths, and export the data as JSON. |
+| **Installable app** | Install Linkbery on a phone or desktop. Course browsing works offline. |
 | **Accounts** | Register, log in, save courses and edit your profile and photo. |
 
 The site works on phones down to 360px wide and has a light theme (default) and a dark theme.
@@ -100,6 +108,7 @@ Two documents describe how the app is put together:
 
 - [`app/CONTRACT.md`](app/CONTRACT.md): the course data format and every function the UI can call.
 - [`app/DESIGN.md`](app/DESIGN.md): the visual design rules, so new pages match the rest of the site.
+- [`backend/API.md`](backend/API.md): every API endpoint, its request and response shapes and the error format.
 
 ## Course data
 
@@ -125,6 +134,8 @@ see [`app/README.md`](app/README.md#deploying).
 ## Known limitations
 
 - The compare list and the theme are kept per browser.
+- Email addresses aren't verified yet, and there is no password reset by email.
+- The AI skill matching needs the Ollama server (`OLLAMA_URL`) to be running; otherwise it uses keyword matching.
 - Only Coursera courses have ratings, so the other platforms show "n/a" in Insights.
 - Four degree programmes in `linkbery.csv` are skipped because their rows contain
   inconsistent data.
