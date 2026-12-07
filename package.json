@@ -1,0 +1,13 @@
+{
+  "name": "linkbery",
+  "private": true,
+  "description": "Linkbery: React app (app/) and Node.js API (backend/)",
+  "scripts": {
+    "dev": "concurrently -n api,app -c blue,green \"npm --prefix backend run dev\" \"npm --prefix app run dev -- --port 5183\"",
+    "test": "npm --prefix backend test && npm --prefix app test",
+    "install:all": "npm install && npm --prefix backend install && npm --prefix app install"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

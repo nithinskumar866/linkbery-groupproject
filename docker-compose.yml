@@ -1,0 +1,18 @@
+# Optional: a real MongoDB for local development, as an alternative to the
+# built-in development database (mongodb-memory-server in backend/.data/db).
+#
+#   docker compose up -d
+#   then set MONGODB_URI=mongodb://localhost:27017/linkbery in backend/.env
+#
+# Data is kept in the "linkbery-mongo" volume (docker compose down -v deletes it).
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - linkbery-mongo:/data/db
+
+volumes:
+  linkbery-mongo:
