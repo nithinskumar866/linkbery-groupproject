@@ -6,6 +6,7 @@ import MobileNav from './MobileNav.jsx'
 import CommandPalette from './CommandPalette.jsx'
 import CompareTray from './CompareTray.jsx'
 import Toaster from './Toaster.jsx'
+import PwaStatus from './PwaStatus.jsx'
 import { useCompare } from '../hooks/useCompare.js'
 import { applyTheme, getInitialTheme } from './theme.js'
 
@@ -42,6 +43,7 @@ export default function Layout() {
         Skip to content
       </a>
       <Header theme={theme} onToggleTheme={toggleTheme} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} />
+      <PwaStatus />
       <MobileNav open={menuOpen} onClose={() => setMenuOpen(false)} theme={theme} onToggleTheme={toggleTheme} />
       <main id="main-content" className="site-main" tabIndex={-1}>
         <Outlet />

@@ -7,8 +7,10 @@ import './index.css'
 import './styles/layout.css'
 import './styles/components.css'
 import './styles/pages.css'
+import './styles/features.css'
 import App from './App.jsx'
 import { ICON_SIZE, ICON_STROKE } from './components/icons.js'
+import { registerServiceWorker } from './components/pwa.js'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
@@ -19,3 +21,6 @@ createRoot(document.getElementById('root')).render(
     </BrowserRouter>
   </StrictMode>,
 )
+
+// Offline support only in production builds; the dev server is never cached.
+if (import.meta.env.PROD) registerServiceWorker()

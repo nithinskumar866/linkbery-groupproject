@@ -11,12 +11,15 @@ export function dismissToast(id) {
   emit()
 }
 
-/** showToast("Saved", { type: "success" | "error" | "info", timeout: ms }) */
-export function showToast(text, { type = 'info', timeout = 4500 } = {}) {
+/**
+ * showToast("Saved", { type: "success" | "error" | "info", timeout: ms, action: { label, onClick } })
+ * timeout 0 keeps the toast until it is dismissed.
+ */
+export function showToast(text, { type = 'info', timeout = 4500, action = null } = {}) {
   // Same message already showing: don't stack duplicates.
   if (toasts.some((t) => t.text === text)) return
   const id = nextId++
-  toasts = [...toasts, { id, text, type }].slice(-3)
+  toasts = [...toasts, { id, text, type, action }].slice(-3)
   emit()
   if (timeout) setTimeout(() => dismissToast(id), timeout)
 }

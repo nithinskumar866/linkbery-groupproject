@@ -14,6 +14,18 @@ export default function Toaster() {
           <div key={t.id} className={`toast toast-${t.type}`} role={t.type === 'error' ? 'alert' : 'status'}>
             <Icon className="toast-icon" aria-hidden="true" />
             <span className="toast-text">{t.text}</span>
+            {t.action && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary toast-action"
+                onClick={() => {
+                  dismissToast(t.id)
+                  t.action.onClick()
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
             <button type="button" className="toast-close" onClick={() => dismissToast(t.id)} aria-label="Dismiss">
               <X size={16} />
             </button>
