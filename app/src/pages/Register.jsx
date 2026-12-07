@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
+import { MIN_PASSWORD } from '../lib/auth.js'
 import { useAuth } from '../hooks/useAuth.js'
 import DemoNotice from '../components/DemoNotice.jsx'
 import PasswordInput from '../components/PasswordInput.jsx'
@@ -11,7 +12,7 @@ function validate({ name, email, password, confirm }) {
   if (name.trim().length < 2) errors.name = 'Please enter your name (at least 2 characters).'
   if (!email.trim()) errors.email = 'Please enter your email.'
   else if (!EMAIL_RE.test(email.trim())) errors.email = 'Please enter a valid email address.'
-  if (password.length < 6) errors.password = 'Password must be at least 6 characters.'
+  if (password.length < MIN_PASSWORD) errors.password = `Password must be at least ${MIN_PASSWORD} characters.`
   if (confirm !== password) errors.confirm = 'Passwords do not match.'
   return errors
 }
@@ -44,6 +45,7 @@ export default function Register() {
       await signUp({ name: values.name.trim(), email: values.email.trim(), password: values.password })
     } catch (err) {
       setFormError(err?.message || 'Could not create your account. Please try again.')
+      if (err?.fields && typeof err.fields === 'object') setErrors((cur) => ({ ...cur, ...err.fields }))
       setBusy(false)
     }
   }
@@ -81,7 +83,7 @@ export default function Register() {
     required: true,
   })
 
-  const pwHint = 'At least 6 characters.'
+  const pwHint = `At least ${MIN_PASSWORD} characters.`
 
   return (
     <AuthCard title="Create a free account" sub="Save courses, compare them and track your learning paths.">

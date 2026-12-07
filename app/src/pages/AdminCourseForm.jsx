@@ -100,6 +100,7 @@ function CourseForm({ initial, isNew }) {
   const [errors, setErrors] = useState({})
   const [submitted, setSubmitted] = useState(false)
   const [formError, setFormError] = useState(null)
+  const [saving, setSaving] = useState(false)
 
   const skills = useMemo(() => getAllSkills().map((s) => s.name), [])
   const categories = getCategories()
@@ -120,8 +121,9 @@ function CourseForm({ initial, isNew }) {
     if (submitted) setErrors(validate({ ...f, [key]: value }).errs)
   }
 
-  const onSubmit = (e) => {
+  const onSubmit = async (e) => {
     e.preventDefault()
+    if (saving) return
     setSubmitted(true)
     setFormError(null)
     const { course, errs } = validate(f)
@@ -131,12 +133,16 @@ function CourseForm({ initial, isNew }) {
       document.getElementById(fid(first))?.focus()
       return
     }
+    setSaving(true)
     try {
-      saveCourse(course, { isNew })
+      await saveCourse(course, { isNew })
       showToast(isNew ? 'Course added. Reload to see it on the site.' : 'Course saved. Reload to see the changes.', { type: 'success' })
       navigate('/admin')
     } catch (err) {
       setFormError(err?.message || 'Could not save this course.')
+      // The server's validation messages, per field (same rules as validation.js).
+      if (err?.fields && typeof err.fields === 'object') setErrors((cur) => ({ ...cur, ...err.fields }))
+      setSaving(false)
     }
   }
 
@@ -296,8 +302,8 @@ function CourseForm({ initial, isNew }) {
           </fieldset>
 
           <div className="pg-form-actions">
-            <button type="submit" className="btn btn-primary pg-btn-lg">
-              {isNew ? 'Add course' : 'Save changes'}
+            <button type="submit" className="btn btn-primary pg-btn-lg" disabled={saving}>
+              {saving ? 'Saving…' : isNew ? 'Add course' : 'Save changes'}
             </button>
             <Link className="btn btn-secondary pg-btn-lg" to="/admin">
               <ArrowLeft {...ICON} /> Back to admin

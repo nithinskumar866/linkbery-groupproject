@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BadgeCheck, Bell, CheckCheck, CircleSlash, Tag, Trash2 } from 'lucide-react'
 import { useNotifications } from '../hooks/useNotifications.js'
@@ -6,7 +6,7 @@ import { useWatch } from '../hooks/useWatch.js'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import PageBand from '../components/PageBand.jsx'
 import { describeNotification, timeAgo } from '../components/notify.js'
-import { showToast } from '../components/toast.js'
+import { showToast, toastOnError } from '../components/toast.js'
 import { formatDate, formatNumber, usePageTitle } from '../components/utils.js'
 import { Empty, Wrap } from './parts.jsx'
 import { ICON } from './iconProps.js'
@@ -15,15 +15,21 @@ const TYPE_ICON = { 'now-free': BadgeCheck, 'price-change': Tag, 'course-removed
 
 export default function Notifications() {
   usePageTitle('Notifications')
-  const { notifications, unreadCount, markRead, markAllRead, clearNotifications } = useNotifications()
+  const { notifications, unreadCount, markRead, markAllRead, clearNotifications, refresh } = useNotifications()
   const { watchedIds } = useWatch()
   const [confirm, setConfirm] = useState(false)
 
-  const onClear = () => {
-    clearNotifications()
+  useEffect(() => {
+    refresh().catch(() => {})
+  }, [refresh])
+
+  const onClear = async () => {
     setConfirm(false)
-    showToast('Notifications cleared.', { type: 'info' })
+    if (await toastOnError(clearNotifications(), 'Could not clear your notifications.')) {
+      showToast('Notifications cleared.', { type: 'info' })
+    }
   }
+  const onRead = (id) => toastOnError(markRead(id), 'Could not mark this alert as read.')
 
   const watching = watchedIds.length
 
@@ -32,11 +38,11 @@ export default function Notifications() {
       <PageBand
         crumbs={[{ label: 'Home', to: '/' }, { label: 'Profile', to: '/profile' }, { label: 'Notifications' }]}
         title="Notifications"
-        desc="Alerts when a course you watch changes price, becomes free or is removed. Stored in this browser."
+        desc="Alerts when a course you watch changes price, becomes free or is removed. Saved to your account."
         aside={
           notifications.length > 0 ? (
             <div className="pg-band-actions">
-              <button type="button" className="btn btn-secondary" onClick={markAllRead} disabled={!unreadCount}>
+              <button type="button" className="btn btn-secondary" onClick={() => toastOnError(markAllRead(), 'Could not mark your alerts as read.')} disabled={!unreadCount}>
                 <CheckCheck {...ICON} /> Mark all read
               </button>
               <button type="button" className="btn btn-danger" onClick={() => setConfirm(true)}>
@@ -98,13 +104,13 @@ export default function Notifications() {
                       <Link
                         className="btn btn-secondary btn-sm"
                         to={`/courses/${encodeURIComponent(n.courseId)}`}
-                        onClick={() => !n.read && markRead(n.id)}
+                        onClick={() => !n.read && onRead(n.id)}
                       >
                         View course<span className="visually-hidden">: {n.courseTitle}</span>
                       </Link>
                     )}
                     {!n.read && (
-                      <button type="button" className="btn btn-link btn-sm" onClick={() => markRead(n.id)}>
+                      <button type="button" className="btn btn-link btn-sm" onClick={() => onRead(n.id)}>
                         Mark read<span className="visually-hidden">: {d.title}</span>
                       </button>
                     )}
@@ -124,7 +130,7 @@ export default function Notifications() {
         onConfirm={onClear}
         onCancel={() => setConfirm(false)}
       >
-        <p>This removes every alert from this browser. You keep watching your courses.</p>
+        <p>This removes every alert from your account. You keep watching your courses.</p>
       </ConfirmDialog>
     </div>
   )

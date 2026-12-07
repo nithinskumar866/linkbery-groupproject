@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Upload } from 'lucide-react'
+import { MIN_PASSWORD } from '../lib/auth.js'
 import { useAuth } from '../hooks/useAuth.js'
 import Avatar from '../components/Avatar.jsx'
 import DemoNotice from '../components/DemoNotice.jsx'
@@ -171,7 +172,7 @@ function PasswordForm({ changePassword }) {
     setStatus(null)
     const errs = {}
     if (!values.oldPassword) errs.oldPassword = 'Please enter your current password.'
-    if (values.newPassword.length < 6) errs.newPassword = 'New password must be at least 6 characters.'
+    if (values.newPassword.length < MIN_PASSWORD) errs.newPassword = `New password must be at least ${MIN_PASSWORD} characters.`
     else if (values.newPassword === values.oldPassword) errs.newPassword = 'New password must be different.'
     if (values.confirm !== values.newPassword) errs.confirm = 'Passwords do not match.'
     setErrors(errs)
@@ -203,8 +204,13 @@ function PasswordForm({ changePassword }) {
         onChange={onChange}
         autoComplete={autoComplete}
         aria-invalid={Boolean(errors[name])}
-        aria-describedby={errors[name] ? `pw-${name}-err` : undefined}
+        aria-describedby={errors[name] ? `pw-${name}-err` : name === 'newPassword' ? 'pw-newPassword-hint' : undefined}
       />
+      {name === 'newPassword' && !errors[name] && (
+        <span id="pw-newPassword-hint" className="field-hint">
+          At least {MIN_PASSWORD} characters.
+        </span>
+      )}
       {errors[name] && (
         <span id={`pw-${name}-err`} className="field-error">
           {errors[name]}

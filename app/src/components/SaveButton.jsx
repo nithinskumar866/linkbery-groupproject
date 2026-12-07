@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth.js'
 import { useSaved } from '../hooks/useSaved.js'
 import { Bookmark, BookmarkCheck } from './icons.js'
+import { showToast } from './toast.js'
 
 /**
  * Save (bookmark) toggle. Guests are sent to /login with a message and come back afterwards.
@@ -12,22 +14,28 @@ export default function SaveButton({ courseId, courseTitle, variant = 'icon', cl
   const { isSaved, toggleSaved } = useSaved()
   const navigate = useNavigate()
   const location = useLocation()
+  const [busy, setBusy] = useState(false)
   const saved = Boolean(user) && isSaved(courseId)
 
   const goLogin = (message) =>
     navigate('/login', { state: { from: location, message: message || 'Log in to save courses to your profile.' } })
 
-  const onClick = (e) => {
+  const onClick = async (e) => {
     e.preventDefault()
     e.stopPropagation()
     if (!user) {
       goLogin()
       return
     }
+    if (busy) return
+    // The icon flips at once; if the server says no, it flips back and we explain.
+    setBusy(true)
     try {
-      toggleSaved(courseId)
+      await toggleSaved(courseId)
     } catch (err) {
-      goLogin(err?.message)
+      showToast(err?.message || 'Could not update your saved courses.', { type: 'error' })
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -42,6 +50,7 @@ export default function SaveButton({ courseId, courseTitle, variant = 'icon', cl
         className={`save-btn ${saved ? 'is-active' : ''} ${className}`.trim()}
         onClick={onClick}
         aria-pressed={saved}
+        aria-busy={busy || undefined}
         aria-label={fullLabel}
         title={saved ? 'Saved' : 'Save'}
       >
@@ -55,6 +64,7 @@ export default function SaveButton({ courseId, courseTitle, variant = 'icon', cl
       className={`btn btn-secondary save-btn-full ${saved ? 'is-active' : ''} ${className}`.trim()}
       onClick={onClick}
       aria-pressed={saved}
+      aria-busy={busy || undefined}
       aria-label={courseTitle ? fullLabel : undefined}
     >
       <Icon />

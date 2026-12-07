@@ -4,14 +4,14 @@ import { Bell, Bookmark, CalendarClock, CalendarDays, CircleCheck, CirclePlay, L
 import { getCourseById } from '../lib/courses.js'
 import { getAllPaths } from '../lib/paths.js'
 import { STATUSES } from '../lib/progress.js'
-import { getReviewsByUser, subscribeReviews } from '../lib/reviews.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useProgress } from '../hooks/useProgress.js'
 import { useSaved } from '../hooks/useSaved.js'
 import { useNotes } from '../hooks/useNotes.js'
 import { usePlans } from '../hooks/usePlans.js'
 import { useWatch } from '../hooks/useWatch.js'
-import { useStoreTick } from '../components/useStoreTick.js'
+import { useMyReviews } from '../hooks/useReviews.js'
+import { showToast } from '../components/toast.js'
 import { MyNotes, MyPlans, MyReviews, MyWatching } from './ProfileTabs.jsx'
 import Avatar from '../components/Avatar.jsx'
 import CourseList from '../components/CourseList.jsx'
@@ -52,7 +52,7 @@ export default function Profile() {
   const { notes } = useNotes()
   const { plans } = usePlans()
   const { watchedIds } = useWatch()
-  const reviewTick = useStoreTick(subscribeReviews)
+  const { reviews: myReviews, loading: reviewsLoading } = useMyReviews()
   if (!user) return null // ProtectedRoute handles the redirect
 
   const tab = TABS.includes(sp.get('tab')) ? sp.get('tab') : 'saved'
@@ -82,14 +82,16 @@ export default function Profile() {
     plans: Object.keys(plans || {}).length,
     watching: (watchedIds || []).length,
   }
-  void reviewTick // re-read reviews when the store changes
-  const myReviews = getReviewsByUser(user.id)
   counts.reviews = myReviews.length
   const since = formatDate(user.createdAt)
 
   const onLogout = async () => {
-    await logOut()
-    navigate('/')
+    try {
+      await logOut()
+      navigate('/')
+    } catch (err) {
+      showToast(err?.message || 'Could not log you out. Please try again.', { type: 'error' })
+    }
   }
 
   const onKeyDown = (e) => {
@@ -185,7 +187,10 @@ export default function Profile() {
 
         <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${tab}`} className="pg-tab-panel">
           {tab === 'reviews' ? (
-            <MyReviews reviews={myReviews} empty={emptyNode} />
+            <MyReviews
+              reviews={myReviews}
+              empty={reviewsLoading ? <p className="pg-result-count" role="status">Loading your reviews…</p> : emptyNode}
+            />
           ) : tab === 'notes' ? (
             <MyNotes notes={notes} empty={emptyNode} />
           ) : tab === 'plans' ? (

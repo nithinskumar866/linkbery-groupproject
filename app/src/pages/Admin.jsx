@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Download, Pencil, Plus, RotateCcw, Search, Trash2, Upload } from 'lucide-react'
 import { useAdmin } from '../hooks/useAdmin.js'
@@ -62,16 +62,16 @@ function confirmCopy(action) {
 
 function useConfirmAction(admin) {
   const [action, setAction] = useState(null)
-  const run = () => {
+  const run = async () => {
     const { kind, verb, id } = action
+    setAction(null)
     try {
-      if (kind === 'course') (verb === 'remove' ? admin.removeCourse : admin.restoreCourse)(id)
-      else (verb === 'remove' ? admin.removePath : admin.restorePath)(id)
+      if (kind === 'course') await (verb === 'remove' ? admin.removeCourse : admin.restoreCourse)(id)
+      else await (verb === 'remove' ? admin.removePath : admin.restorePath)(id)
       showToast(verb === 'remove' ? 'Removed. Reload to apply the change.' : 'Restored. Reload to apply the change.', { type: 'success' })
     } catch (err) {
       showToast(err?.message || 'That did not work.', { type: 'error' })
     }
-    setAction(null)
   }
   const copy = confirmCopy(action)
   const dialog = (
@@ -301,32 +301,72 @@ function DataTab({ admin }) {
   const fileRef = useRef(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const [importError, setImportError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [stats, setStats] = useState(null)
+
+  const getStats = admin.getAdminStats
+  useEffect(() => {
+    let live = true
+    getStats().then(
+      (s) => live && setStats(s),
+      () => live && setStats(null),
+    )
+    return () => {
+      live = false
+    }
+  }, [getStats])
 
   const onFile = async (e) => {
     const file = e.target.files?.[0]
     if (fileRef.current) fileRef.current.value = ''
     if (!file) return
     setImportError(null)
+    setBusy(true)
     try {
-      admin.importOverrides(await file.text())
+      await admin.importOverrides(await file.text())
       showToast('Overrides imported. Reload to apply them.', { type: 'success' })
     } catch (err) {
       setImportError(err?.message || 'Could not import that file.')
+    } finally {
+      setBusy(false)
     }
   }
 
-  const onReset = () => {
+  const onReset = async () => {
+    setConfirmReset(false)
+    setBusy(true)
     try {
-      admin.resetOverrides()
+      await admin.resetOverrides()
       showToast('All changes were reset. Reload to apply.', { type: 'success' })
     } catch (err) {
       showToast(err?.message || 'Could not reset.', { type: 'error' })
+    } finally {
+      setBusy(false)
     }
-    setConfirmReset(false)
   }
 
   return (
     <div className="ad-data">
+      {stats && (
+        <section className="card pg-form-card" aria-labelledby={`${uid}-stats`}>
+          <h2 id={`${uid}-stats`} className="pg-h3">
+            Site activity
+          </h2>
+          <dl className="ad-stats">
+            {[
+              ['Accounts', stats.users],
+              ['Reviews', stats.reviews],
+              ['Price watchers', stats.watchers],
+              ['Alerts sent', stats.notifications],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd className="pg-num">{formatNumber(Number(value) || 0)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
       <section className="card pg-form-card" aria-labelledby={`${uid}-exp`}>
         <h2 id={`${uid}-exp`} className="pg-h3">
           Export
@@ -349,7 +389,7 @@ function DataTab({ admin }) {
         <h2 id={`${uid}-imp`} className="pg-h3">
           Import changes
         </h2>
-        <p className="pg-dim">Load a JSON file of overrides saved from this page in another browser. It replaces your current changes.</p>
+        <p className="pg-dim">Load a JSON file of overrides (for example from another Linkbery server). It replaces the current changes for everyone.</p>
         {importError && (
           <Note type="error" role="alert">
             {importError}
@@ -362,6 +402,7 @@ function DataTab({ admin }) {
             type="file"
             accept="application/json,.json"
             className="pg-file-input"
+            disabled={busy}
             onChange={onFile}
           />
           <label htmlFor={`${uid}-file`} className="btn btn-secondary">
@@ -376,11 +417,11 @@ function DataTab({ admin }) {
         </h2>
         <p className="pg-dim">
           {admin.overrideCount === 0
-            ? 'There are no changes in this browser.'
-            : `${formatNumber(admin.overrideCount)} ${admin.overrideCount === 1 ? 'change is' : 'changes are'} stored in this browser.`}
+            ? 'There are no changes on the server.'
+            : `${formatNumber(admin.overrideCount)} ${admin.overrideCount === 1 ? 'change is' : 'changes are'} stored on the server.`}
         </p>
         <div className="pg-form-actions">
-          <button type="button" className="btn btn-danger" onClick={() => setConfirmReset(true)} disabled={admin.overrideCount === 0}>
+          <button type="button" className="btn btn-danger" onClick={() => setConfirmReset(true)} disabled={busy || admin.overrideCount === 0}>
             <Trash2 {...ICON} /> Reset all changes
           </button>
         </div>
@@ -438,7 +479,7 @@ export default function Admin() {
       <PageBand
         crumbs={[{ label: 'Home', to: '/' }, { label: 'Admin' }]}
         title="Admin"
-        desc="Edit, add or remove courses and learning paths. Changes are stored in this browser and apply after a reload."
+        desc="Edit, add or remove courses and learning paths. Changes are saved for everyone and apply after a reload."
       />
       <Wrap className="pg-page-body">
         <AdminNotices needsReload={admin.needsReload} />

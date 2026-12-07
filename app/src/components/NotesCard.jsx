@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useNotes } from '../hooks/useNotes.js'
 import { Check, NotebookPen, Pencil } from './icons.js'
 import Linkify from './Linkify.jsx'
+import { showToast } from './toast.js'
 import { formatDate } from './utils.js'
 
 const MAX = 5000
@@ -16,11 +17,23 @@ export default function NotesCard({ courseId, courseTitle }) {
   const { getNote, setNote } = useNotes()
   const note = getNote(courseId)
   const [editing, setEditing] = useState(false)
+  const editingRef = useRef(false)
+  useEffect(() => {
+    editingRef.current = editing
+  }, [editing])
   const [draft, setDraft] = useState('')
   const [status, setStatus] = useState('idle') // idle | pending | saved | error
   const [error, setError] = useState(null)
   const timer = useRef(null)
   const pending = useRef(null)
+  const saveSeq = useRef(0)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const areaRef = useRef(null)
 
   const flush = () => {
@@ -29,14 +42,22 @@ export default function NotesCard({ courseId, courseTitle }) {
     if (pending.current === null) return
     const text = pending.current
     pending.current = null
-    try {
-      setNote(courseId, text)
-      setStatus('saved')
-      setError(null)
-    } catch (err) {
-      setStatus('error')
-      setError(err?.message || 'Could not save your note.')
-    }
+    const id = ++saveSeq.current
+    setStatus('pending')
+    setNote(courseId, text).then(
+      () => {
+        if (id !== saveSeq.current || !mounted.current) return
+        setStatus('saved')
+        setError(null)
+      },
+      (err) => {
+        // Outside the editor (or after leaving the page) the inline status is not visible.
+        if (!mounted.current || !editingRef.current) showToast(err?.message || 'Could not save your note.', { type: 'error' })
+        if (!mounted.current || id !== saveSeq.current) return
+        setStatus('error')
+        setError(err?.message || 'Could not save your note.')
+      },
+    )
   }
 
   // Save whatever is pending when the card unmounts or the course changes.
@@ -76,7 +97,7 @@ export default function NotesCard({ courseId, courseTitle }) {
         <h2 id={`${uid}-h`} className="pg-h3 notes-title">
           <NotebookPen aria-hidden="true" /> My notes
         </h2>
-        <span className="notes-private">Private · stored in this browser</span>
+        <span className="notes-private">Private · only you can see it</span>
       </div>
 
       {editing ? (

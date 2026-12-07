@@ -75,7 +75,10 @@ export default function About() {
                 Ratings, review counts and prices were copied from public listings when they were collected and may be out
                 of date. Check the provider’s page before you enrol.
               </li>
-              <li>Accounts are a demo. There is no server: your login, saved courses and progress stay in this browser.</li>
+              <li>
+                Your account, saved courses, progress, notes and reviews are stored on Linkbery’s server. The compare list and
+                the light or dark theme stay in this browser and work without an account.
+              </li>
               <li>Linkbery is a student group project and is not affiliated with any platform listed.</li>
             </ul>
           </section>

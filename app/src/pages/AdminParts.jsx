@@ -2,7 +2,7 @@
 import { ShieldAlert, RefreshCw } from 'lucide-react'
 import { ICON } from './iconProps.js'
 
-/** Demo notice plus the "Reload to apply changes" banner while needsReload is true. */
+/** Admin notice plus the "Reload to apply changes" banner while needsReload is true. */
 export function AdminNotices({ needsReload }) {
   return (
     <>
@@ -20,8 +20,8 @@ export function AdminNotices({ needsReload }) {
       <div className="demo-notice" role="note">
         <ShieldAlert {...ICON} />
         <p>
-          <strong>Demo admin.</strong> Any logged-in user can open this page. A real site would restrict it to staff.
-          Changes are stored in this browser only.
+          <strong>Admin.</strong> Changes are saved on the Linkbery server and apply to everyone after a reload. Watchers
+          of a course get an alert when its price changes or it is removed.
         </p>
       </div>
     </>

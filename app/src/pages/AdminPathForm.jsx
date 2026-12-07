@@ -70,6 +70,7 @@ function PathForm({ initial, isNew }) {
   const [errors, setErrors] = useState({})
   const [submitted, setSubmitted] = useState(false)
   const [formError, setFormError] = useState(null)
+  const [saving, setSaving] = useState(false)
   const fid = (k) => `${uid}-${k}`
 
   const courseOptions = courses
@@ -106,8 +107,9 @@ function PathForm({ initial, isNew }) {
   const toggleCategory = (slug) =>
     update('categories')(f.categories.includes(slug) ? f.categories.filter((c) => c !== slug) : [...f.categories, slug])
 
-  const onSubmit = (e) => {
+  const onSubmit = async (e) => {
     e.preventDefault()
+    if (saving) return
     setSubmitted(true)
     setFormError(null)
     const { path, errs } = validate(f)
@@ -117,12 +119,16 @@ function PathForm({ initial, isNew }) {
       ;(document.getElementById(fid(first)) || document.getElementById(`${uid}-errors`))?.focus()
       return
     }
+    setSaving(true)
     try {
-      savePath(path, { isNew })
+      await savePath(path, { isNew })
       showToast(isNew ? 'Path added. Reload to see it on the site.' : 'Path saved. Reload to see the changes.', { type: 'success' })
       navigate('/admin?tab=paths')
     } catch (err) {
       setFormError(err?.message || 'Could not save this learning path.')
+      // The server's validation messages, per field (same rules as validation.js).
+      if (err?.fields && typeof err.fields === 'object') setErrors((cur) => ({ ...cur, ...err.fields }))
+      setSaving(false)
     }
   }
 
@@ -342,8 +348,8 @@ function PathForm({ initial, isNew }) {
           </fieldset>
 
           <div className="pg-form-actions">
-            <button type="submit" className="btn btn-primary pg-btn-lg">
-              {isNew ? 'Add path' : 'Save changes'}
+            <button type="submit" className="btn btn-primary pg-btn-lg" disabled={saving}>
+              {saving ? 'Saving…' : isNew ? 'Add path' : 'Save changes'}
             </button>
             <Link className="btn btn-secondary pg-btn-lg" to="/admin?tab=paths">
               <ArrowLeft {...ICON} /> Back to admin

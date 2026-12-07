@@ -46,7 +46,7 @@ export function MyReviews({ reviews, empty }) {
             <div className="pf-item-foot">
               <span className="field-hint">
                 {formatDate(r.updatedAt || r.createdAt)}
-                {r.helpful?.length ? ` · ${formatNumber(r.helpful.length)} found it helpful` : ''}
+                {r.helpfulCount ? ` · ${formatNumber(r.helpfulCount)} found it helpful` : ''}
               </span>
               {course && (
                 <Link className="btn btn-secondary btn-sm" to={`${courseHref(r.courseId)}#reviews`}>
@@ -99,9 +99,10 @@ export function MyPlans({ plans, empty }) {
   const entries = Object.entries(plans || {}).filter(([id]) => getPathById(id))
   if (!entries.length) return empty
 
-  const onDelete = (id) => {
+  // Optimistic: the card disappears at once and comes back if the server says no.
+  const onDelete = async (id) => {
     try {
-      deletePlan(id)
+      await deletePlan(id)
       showToast('Study plan deleted.', { type: 'info' })
     } catch (err) {
       showToast(err?.message || 'Could not delete this plan.', { type: 'error' })
@@ -160,9 +161,9 @@ export function MyPlans({ plans, empty }) {
 export function MyWatching({ ids, empty }) {
   const { toggleWatch } = useWatch()
   if (!ids?.length) return empty
-  const onStop = (id) => {
+  const onStop = async (id) => {
     try {
-      toggleWatch(id)
+      await toggleWatch(id)
       showToast('Stopped watching this course.', { type: 'info' })
     } catch (err) {
       showToast(err?.message || 'Could not update your watchlist.', { type: 'error' })

@@ -4,6 +4,7 @@ import { STATUSES } from '../lib/progress.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useProgress } from '../hooks/useProgress.js'
 import { Check } from './icons.js'
+import { showToast } from './toast.js'
 import { NOT_STARTED, STATUS_META, statusLabel } from './statusMeta.js'
 
 const LOGIN_MESSAGE = 'Log in to track your progress.'
@@ -35,13 +36,11 @@ function useStatus(courseId) {
       goLogin()
       return false
     }
-    try {
-      setStatus(courseId, status)
-      return true
-    } catch (err) {
-      goLogin(err?.message)
-      return false
-    }
+    // Shown at once; rolled back with a message if the server can't save it.
+    setStatus(courseId, status).catch((err) => {
+      showToast(err?.message || 'Could not save your progress.', { type: 'error' })
+    })
+    return true
   }
   return { user, current, choose, goLogin }
 }

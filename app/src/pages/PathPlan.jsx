@@ -55,6 +55,7 @@ function Planner({ path }) {
   const { getPlan, savePlan, deletePlan } = usePlans()
   const saved = user ? getPlan(path.id) : null
   const [s, setS] = useState(() => initialSettings(saved))
+  const [busy, setBusy] = useState(null) // null | "save" | "delete"
   const update = (patch) => setS((cur) => ({ ...cur, ...patch }))
 
   const hoursPerWeek = /^\d+$/.test(s.hours) ? Number(s.hours) : NaN
@@ -95,10 +96,11 @@ function Planner({ path }) {
     showToast('Calendar file downloaded. Open it to add the study blocks to your calendar.', { type: 'success' })
   }
 
-  const onSave = () => {
-    if (!schedule) return
+  const onSave = async () => {
+    if (!schedule || busy) return
+    setBusy('save')
     try {
-      savePlan(path.id, {
+      await savePlan(path.id, {
         hoursPerWeek,
         startDate: s.startDate,
         includeOptional: s.includeOptional,
@@ -107,15 +109,21 @@ function Planner({ path }) {
       showToast('Study plan saved to your profile.', { type: 'success' })
     } catch (err) {
       showToast(err?.message || 'Could not save this plan.', { type: 'error' })
+    } finally {
+      setBusy(null)
     }
   }
 
-  const onDelete = () => {
+  const onDelete = async () => {
+    if (busy) return
+    setBusy('delete')
     try {
-      deletePlan(path.id)
+      await deletePlan(path.id)
       showToast('Study plan deleted.', { type: 'info' })
     } catch (err) {
       showToast(err?.message || 'Could not delete this plan.', { type: 'error' })
+    } finally {
+      setBusy(null)
     }
   }
 
@@ -248,11 +256,11 @@ function Planner({ path }) {
                     </button>
                     {user ? (
                       <div className="pg-plan-save">
-                        <button type="button" className="btn btn-secondary pg-btn-block" onClick={onSave}>
-                          <Save {...ICON} /> {saved ? 'Update saved plan' : 'Save plan'}
+                        <button type="button" className="btn btn-secondary pg-btn-block" onClick={onSave} disabled={Boolean(busy)}>
+                          <Save {...ICON} /> {busy === 'save' ? 'Saving…' : saved ? 'Update saved plan' : 'Save plan'}
                         </button>
                         {saved && (
-                          <button type="button" className="btn btn-danger pg-btn-block" onClick={onDelete}>
+                          <button type="button" className="btn btn-danger pg-btn-block" onClick={onDelete} disabled={Boolean(busy)}>
                             <Trash2 {...ICON} /> Delete saved plan
                           </button>
                         )}
@@ -267,7 +275,7 @@ function Planner({ path }) {
                       </p>
                     )}
                     <p className="pg-side-note">
-                      {saved?.updatedAt ? `Saved ${formatDate(saved.updatedAt)}. ` : ''}Plans are stored in this browser.
+                      {saved?.updatedAt ? `Saved ${formatDate(saved.updatedAt)}. ` : ''}Saved plans are kept in your account.
                     </p>
                   </>
                 ) : schedule ? (

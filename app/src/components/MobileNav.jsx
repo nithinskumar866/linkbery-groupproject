@@ -6,6 +6,7 @@ import Avatar from './Avatar.jsx'
 import Wordmark from './Wordmark.jsx'
 import { LogOut, MonitorDown, Moon, Sun, X } from './icons.js'
 import { installApp, usePwa } from './pwa.js'
+import { showToast } from './toast.js'
 import { SHEET_NAV, categoryGroups, isNavActive } from './nav.js'
 import { useDialog } from './useDialog.js'
 
@@ -14,7 +15,7 @@ export default function MobileNav({ open, onClose, theme, onToggleTheme }) {
   const ref = useRef(null)
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { user, logOut } = useAuth()
+  const { user, isAdmin, logOut } = useAuth()
   const { compareIds } = useCompare()
   const { canInstall } = usePwa()
   useDialog(ref, open, onClose)
@@ -25,8 +26,12 @@ export default function MobileNav({ open, onClose, theme, onToggleTheme }) {
 
   const onLogout = async () => {
     onClose()
-    await logOut()
-    navigate('/')
+    try {
+      await logOut()
+      navigate('/')
+    } catch (err) {
+      showToast(err?.message || 'Could not log you out. Please try again.', { type: 'error' })
+    }
   }
 
   const categoryLinks = (list) => (
@@ -118,11 +123,13 @@ export default function MobileNav({ open, onClose, theme, onToggleTheme }) {
                       Edit profile
                     </Link>
                   </li>
-                  <li>
-                    <Link to="/admin" className={`sheet-link ${pathname.startsWith('/admin') ? 'is-active' : ''}`} onClick={onClose}>
-                      Admin
-                    </Link>
-                  </li>
+                  {isAdmin && (
+                    <li>
+                      <Link to="/admin" className={`sheet-link ${pathname.startsWith('/admin') ? 'is-active' : ''}`} onClick={onClose}>
+                        Admin
+                      </Link>
+                    </li>
+                  )}
                 </>
               )}
             </ul>

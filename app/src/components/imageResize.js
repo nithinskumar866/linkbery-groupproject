@@ -1,5 +1,5 @@
 // Turns an uploaded image file into a square JPEG data URL that fits a byte budget,
-// so it can be stored with the (localStorage) demo profile.
+// so it stays small enough to store with the account on the server.
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {

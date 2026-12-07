@@ -1,13 +1,13 @@
 import { Info } from './icons.js'
 
-/** Amber-tint note: accounts are browser-only (no backend). Shown on auth and profile pages. */
+/** Note on the auth and profile pages: where the account is kept. (Name kept from earlier rounds.) */
 export default function DemoNotice({ className = '' }) {
   return (
     <div className={`demo-notice ${className}`.trim()} role="note">
       <Info aria-hidden="true" />
       <p>
-        <strong>Demo login.</strong> Your account and saved courses stay in this browser. There is no server, so
-        don’t reuse a real password.
+        <strong>Your account is stored on Linkbery’s server.</strong> Saved courses, progress, notes and plans follow you
+        to any device you log in on. Passwords are stored hashed, never as plain text.
       </p>
     </div>
   )

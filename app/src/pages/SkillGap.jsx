@@ -59,6 +59,7 @@ function Results({ result, uid }) {
   const { isSaved, toggleSaved } = useSaved()
   const navigate = useNavigate()
   const location = useLocation()
+  const [savingAll, setSavingAll] = useState(false)
 
   const importance = useMemo(() => {
     const map = new Map()
@@ -90,21 +91,24 @@ function Results({ result, uid }) {
     }
   }
 
-  const saveAll = () => {
+  const saveAll = async () => {
     if (!user) {
       navigate('/login', { state: { from: location, message: 'Log in to save these courses to your profile.' } })
       return
     }
+    if (savingAll) return
     const unsaved = courses.filter((c) => !isSaved(c.id))
-    try {
-      unsaved.forEach((c) => toggleSaved(c.id))
-      showToast(
-        unsaved.length ? `Saved ${unsaved.length} ${unsaved.length === 1 ? 'course' : 'courses'} to your profile.` : 'All of these are already saved.',
-        { type: 'success' },
-      )
-    } catch (err) {
-      showToast(err?.message || 'Could not save these courses.', { type: 'error' })
+    if (!unsaved.length) {
+      showToast('All of these are already saved.', { type: 'success' })
+      return
     }
+    setSavingAll(true)
+    const results = await Promise.allSettled(unsaved.map((c) => toggleSaved(c.id)))
+    setSavingAll(false)
+    const ok = results.filter((r) => r.status === 'fulfilled').length
+    const failed = results.find((r) => r.status === 'rejected')
+    if (ok) showToast(`Saved ${ok} ${ok === 1 ? 'course' : 'courses'} to your profile.`, { type: 'success' })
+    if (failed) showToast(failed.reason?.message || 'Could not save some of these courses.', { type: 'error' })
   }
 
   return (
@@ -247,8 +251,8 @@ function Results({ result, uid }) {
               <button type="button" className="btn btn-secondary" onClick={addTopToCompare}>
                 Add top {Math.min(max, courses.length)} to compare
               </button>
-              <button type="button" className="btn btn-secondary" onClick={saveAll}>
-                Save all {courses.length}
+              <button type="button" className="btn btn-secondary" onClick={saveAll} disabled={savingAll}>
+                {savingAll ? 'Saving…' : `Save all ${courses.length}`}
               </button>
             </div>
           )}
@@ -410,8 +414,8 @@ export default function SkillGap() {
             <p className="pg-gap-privacy" id={`${uid}-privacy`}>
               <ShieldCheck {...ICON} size={16} />
               <span>
-                The job description is sent to Linkbery’s AI service to pick out the skills. Your skills and account stay in
-                this browser. Don’t paste personal details.
+                The job description is sent to Linkbery’s AI service to pick out the skills. Don’t paste personal
+                details.
               </span>
             </p>
           </form>

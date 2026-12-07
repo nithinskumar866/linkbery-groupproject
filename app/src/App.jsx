@@ -1,4 +1,5 @@
 import { Route, Routes } from 'react-router-dom'
+import AdminRoute from './components/AdminRoute.jsx'
 import Layout from './components/Layout.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import About from './pages/About.jsx'
@@ -82,41 +83,41 @@ export default function App() {
           <Route
             index
             element={
-              <ProtectedRoute message="Please log in to open the admin page.">
+              <AdminRoute>
                 <Admin />
-              </ProtectedRoute>
+              </AdminRoute>
             }
           />
           <Route
             path="courses/new"
             element={
-              <ProtectedRoute message="Please log in to open the admin page.">
+              <AdminRoute>
                 <AdminCourseForm />
-              </ProtectedRoute>
+              </AdminRoute>
             }
           />
           <Route
             path="courses/:id"
             element={
-              <ProtectedRoute message="Please log in to open the admin page.">
+              <AdminRoute>
                 <AdminCourseForm />
-              </ProtectedRoute>
+              </AdminRoute>
             }
           />
           <Route
             path="paths/new"
             element={
-              <ProtectedRoute message="Please log in to open the admin page.">
+              <AdminRoute>
                 <AdminPathForm />
-              </ProtectedRoute>
+              </AdminRoute>
             }
           />
           <Route
             path="paths/:id"
             element={
-              <ProtectedRoute message="Please log in to open the admin page.">
+              <AdminRoute>
                 <AdminPathForm />
-              </ProtectedRoute>
+              </AdminRoute>
             }
           />
         </Route>

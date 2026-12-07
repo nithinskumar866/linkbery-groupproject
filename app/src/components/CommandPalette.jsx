@@ -30,6 +30,7 @@ import {
   WandSparkles,
   X,
 } from './icons.js'
+import { isAdmin } from '../lib/auth.js'
 import { closePalette, openPalette, togglePalette, usePalette } from './palette.js'
 import { formatRating } from './utils.js'
 
@@ -104,7 +105,7 @@ function buildGroups(query) {
   const paths = getAllPaths().filter((p) => matches(`${p.title} ${p.goal || ''} ${p.description || ''}`, ws))
   if (paths.length) groups.push({ id: 'paths', label: 'Learning paths', items: paths.slice(0, 4).map(pathItem) })
 
-  const pages = PAGES.filter((p) => matches(`${p.label} ${p.keywords}`, ws))
+  const pages = PAGES.filter((p) => (p.to !== '/admin' || isAdmin()) && matches(`${p.label} ${p.keywords}`, ws))
   if (pages.length) groups.push({ id: 'pages', label: 'Pages', items: pages.slice(0, 5).map(pageItem) })
 
   groups.push({

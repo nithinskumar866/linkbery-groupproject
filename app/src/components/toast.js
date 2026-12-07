@@ -33,3 +33,18 @@ const getSnapshot = () => toasts
 export function useToasts() {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }
+
+/**
+ * For fire-and-forget account actions (optimistic writes): shows the friendly
+ * error as a toast instead of leaving an unhandled rejection. Resolves to
+ * true on success, false on error.
+ */
+export function toastOnError(promise, fallback = 'Something went wrong. Please try again.') {
+  return Promise.resolve(promise).then(
+    () => true,
+    (err) => {
+      showToast(err?.message || fallback, { type: 'error' })
+      return false
+    },
+  )
+}

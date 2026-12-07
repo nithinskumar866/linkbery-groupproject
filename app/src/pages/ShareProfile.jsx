@@ -1,6 +1,6 @@
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Copy, ExternalLink, Link2 } from 'lucide-react'
-import { decodeProfile } from '../lib/publicProfile.js'
+import { USERNAME_MAX, suggestUsername, usernameIssue } from '../lib/publicProfile.js'
 import { usePublicProfile } from '../hooks/usePublicProfile.js'
 import PageBand from '../components/PageBand.jsx'
 import PublicProfileView from '../components/PublicProfileView.jsx'
@@ -23,25 +23,69 @@ const SHOW = [
 export default function ShareProfile() {
   usePageTitle('Share your profile')
   const uid = useId()
-  const { settings, saveSettings, profileUrl } = usePublicProfile()
-  // Text fields are edited locally and saved as you type (the lib caps the lengths).
+  const { settings, saveSettings, profileUrl, preview } = usePublicProfile()
+  // Text fields are edited locally and saved shortly after you stop typing.
   const [headline, setHeadline] = useState(settings.headline)
   const [bio, setBio] = useState(settings.bio)
+  const [username, setUsername] = useState(settings.username ?? suggestUsername())
+  const [usernameError, setUsernameError] = useState(null)
+  const [busy, setBusy] = useState(false)
 
   const fullUrl = profileUrl ? absoluteUrl(profileUrl) : ''
-  const preview = useMemo(() => {
-    if (!profileUrl) return null
-    const p = new URL(profileUrl, 'https://linkbery.local').searchParams.get('p')
-    return p ? decodeProfile(p) : null
-  }, [profileUrl])
+  const cleanUsername = username.trim().toLowerCase()
+  const usernameChanged = cleanUsername !== (settings.username ?? '')
 
-  const save = (partial) => {
-    try {
-      saveSettings(partial)
-    } catch (err) {
+  const save = (partial) =>
+    saveSettings(partial).catch((err) => {
       showToast(err?.message || 'Could not save your settings.', { type: 'error' })
+    })
+
+  // Debounced text saves, flushed when leaving the page.
+  const textTimer = useRef(null)
+  const pendingText = useRef(null)
+  const flushText = () => {
+    clearTimeout(textTimer.current)
+    textTimer.current = null
+    const partial = pendingText.current
+    pendingText.current = null
+    if (partial) save(partial)
+  }
+  const flushRef = useRef(flushText)
+  useEffect(() => {
+    flushRef.current = flushText
+  })
+  useEffect(() => () => flushRef.current(), [])
+  const saveText = (partial) => {
+    pendingText.current = { ...pendingText.current, ...partial }
+    clearTimeout(textTimer.current)
+    textTimer.current = setTimeout(flushText, 600)
+  }
+
+  // Username and the public switch go to the server together; a taken username is reported inline.
+  const savePublic = async (partial) => {
+    if (busy) return
+    const issue = partial.username !== undefined ? usernameIssue(partial.username) : null
+    if (issue) {
+      setUsernameError(issue)
+      return
+    }
+    setBusy(true)
+    setUsernameError(null)
+    try {
+      await saveSettings(partial)
+      if (partial.enabled === true) showToast('Your profile is public. Copy the link to share it.', { type: 'success' })
+      else if (partial.enabled === false) showToast('Your profile is private again.', { type: 'info' })
+      else showToast('Username saved.', { type: 'success' })
+    } catch (err) {
+      if (err?.status === 409 || err?.fields?.username) setUsernameError(err.fields?.username || err.message)
+      else showToast(err?.message || 'Could not save your settings.', { type: 'error' })
+    } finally {
+      setBusy(false)
     }
   }
+
+  const onTogglePublic = (enabled) =>
+    savePublic(enabled && (usernameChanged || !settings.username) ? { username: cleanUsername, enabled } : { enabled })
 
   const onCopy = async () => {
     const ok = await copyText(fullUrl)
@@ -63,6 +107,55 @@ export default function ShareProfile() {
               <h2 id={`${uid}-link-h`} className="pg-h3">
                 Your link
               </h2>
+              <form
+                className="field"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (usernameChanged) savePublic({ username: cleanUsername })
+                }}
+              >
+                <label className="field-label" htmlFor={`${uid}-user`}>
+                  Username
+                </label>
+                <div className="pg-share-user">
+                  <input
+                    id={`${uid}-user`}
+                    className="input"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={USERNAME_MAX}
+                    value={username}
+                    onChange={(e) => {
+                      setUsername(e.target.value)
+                      setUsernameError(null)
+                    }}
+                    aria-invalid={usernameError ? true : undefined}
+                    aria-describedby={`${uid}-user-hint${usernameError ? ` ${uid}-user-err` : ''}`}
+                  />
+                  <button type="submit" className="btn btn-secondary" disabled={busy || !usernameChanged}>
+                    Save
+                  </button>
+                </div>
+                <span className="field-hint" id={`${uid}-user-hint`}>
+                  Your link is /u/{cleanUsername || 'username'}. 3 to 30 lowercase letters, numbers or hyphens.
+                </span>
+                {usernameError && (
+                  <span className="field-error" id={`${uid}-user-err`}>
+                    {usernameError}
+                  </span>
+                )}
+              </form>
+              <label className="check-row pg-check">
+                <input
+                  type="checkbox"
+                  className="checkbox"
+                  checked={settings.enabled}
+                  disabled={busy}
+                  onChange={(e) => onTogglePublic(e.target.checked)}
+                />
+                <span>Make my profile public</span>
+              </label>
               <div className="field">
                 <label className="field-label" htmlFor={`${uid}-url`}>
                   Public profile link
@@ -73,6 +166,7 @@ export default function ShareProfile() {
                   type="text"
                   readOnly
                   value={fullUrl}
+                  placeholder="Turn on “Make my profile public” to get your link"
                   onFocus={(e) => e.target.select()}
                 />
               </div>
@@ -80,13 +174,19 @@ export default function ShareProfile() {
                 <button type="button" className="btn btn-primary" onClick={onCopy} disabled={!fullUrl}>
                   <Copy {...ICON} /> Copy link
                 </button>
-                <a className="btn btn-secondary" href={fullUrl || undefined} target="_blank" rel="noopener noreferrer">
+                <a
+                  className="btn btn-secondary"
+                  href={fullUrl || undefined}
+                  aria-disabled={fullUrl ? undefined : true}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
                   <ExternalLink {...ICON} /> Open link<span className="visually-hidden"> (opens in a new tab)</span>
                 </a>
               </div>
               <Note type="info">
-                The link itself carries your profile, because Linkbery has no server. Anyone with it can see what you show
-                here. After you finish more courses, copy the link again to share the update.
+                While your profile is public, anyone with the link can see what you choose below. It stays up to date as
+                you learn, and you can make it private again at any time.
               </Note>
             </section>
 
@@ -94,7 +194,7 @@ export default function ShareProfile() {
               <h2 id={`${uid}-set-h`} className="pg-h3">
                 What to show
               </h2>
-              <p className="field-hint pg-share-autosave">Changes save automatically and update the link.</p>
+              <p className="field-hint pg-share-autosave">Changes save automatically.</p>
               <div className="field">
                 <label className="field-label" htmlFor={`${uid}-headline`}>
                   Headline
@@ -108,8 +208,9 @@ export default function ShareProfile() {
                   placeholder="e.g. Aspiring data analyst"
                   onChange={(e) => {
                     setHeadline(e.target.value)
-                    save({ headline: e.target.value })
+                    saveText({ headline: e.target.value })
                   }}
+                  onBlur={flushText}
                   aria-describedby={`${uid}-headline-count`}
                 />
                 <span className="field-hint pg-num" id={`${uid}-headline-count`}>
@@ -129,8 +230,9 @@ export default function ShareProfile() {
                   placeholder="A sentence or two about what you are learning and why."
                   onChange={(e) => {
                     setBio(e.target.value)
-                    save({ bio: e.target.value })
+                    saveText({ bio: e.target.value })
                   }}
+                  onBlur={flushText}
                   aria-describedby={`${uid}-bio-count`}
                 />
                 <span className="field-hint pg-num" id={`${uid}-bio-count`}>
@@ -161,7 +263,7 @@ export default function ShareProfile() {
                 Preview
               </h2>
               <span className="pg-dim pg-share-preview-note">
-                <Link2 {...ICON} size={16} /> What people see at your link
+                <Link2 {...ICON} size={16} /> {settings.enabled ? 'What people see at your link' : 'What people will see once it is public'}
               </span>
             </div>
             <div className="pg-share-frame">

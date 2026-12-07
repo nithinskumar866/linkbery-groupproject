@@ -5,7 +5,7 @@ import { useReviews } from '../hooks/useReviews.js'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import StarRatingInput from './StarRatingInput.jsx'
 import { Pencil, Star, ThumbsUp, Trash2 } from './icons.js'
-import { showToast } from './toast.js'
+import { showToast, toastOnError } from './toast.js'
 import { formatDate, formatNumber } from './utils.js'
 
 const TITLE_MAX = 100
@@ -35,19 +35,22 @@ function ReviewForm({ initial, onSave, onCancel }) {
   const [body, setBody] = useState(initial?.body ?? '')
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState(null)
+  const [busy, setBusy] = useState(false)
 
-  const onSubmit = (e) => {
+  const onSubmit = async (e) => {
     e.preventDefault()
     const errs = {}
     if (!rating) errs.rating = 'Choose a rating from 1 to 5 stars.'
     if (body.trim().length < BODY_MIN) errs.body = `Write at least ${BODY_MIN} characters.`
     setErrors(errs)
     setFormError(null)
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length || busy) return
+    setBusy(true)
     try {
-      onSave({ rating, title: title.trim(), body: body.trim() })
+      await onSave({ rating, title: title.trim(), body: body.trim() })
     } catch (err) {
       setFormError(err?.message || 'Could not save your review.')
+      setBusy(false)
     }
   }
 
@@ -101,11 +104,11 @@ function ReviewForm({ initial, onSave, onCancel }) {
         )}
       </div>
       <div className="pg-form-actions">
-        <button type="submit" className="btn btn-primary">
-          {initial ? 'Update review' : 'Post review'}
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? 'Saving…' : initial ? 'Update review' : 'Post review'}
         </button>
         {onCancel && (
-          <button type="button" className="btn btn-secondary" onClick={onCancel}>
+          <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>
             Cancel
           </button>
         )}
@@ -123,23 +126,26 @@ export default function ReviewsSection({ course }) {
   const [sort, setSort] = useState('newest')
   const [editing, setEditing] = useState(false)
   const [confirmId, setConfirmId] = useState(null)
-  const { reviews, summary, myReview, saveReview, deleteReview, toggleHelpful } = useReviews(course.id, { sort })
+  const { reviews, summary, myReview, loading, error, reload, saveReview, deleteReview, toggleHelpful } = useReviews(course.id, { sort })
 
-  const onSave = (fields) => {
-    saveReview(fields)
+  // Rejects with a friendly message; the form shows it.
+  const onSave = async (fields) => {
+    const updating = Boolean(myReview)
+    await saveReview(fields)
     setEditing(false)
-    showToast(myReview ? 'Your review was updated.' : 'Thanks! Your review is posted.', { type: 'success' })
+    showToast(updating ? 'Your review was updated.' : 'Thanks! Your review is posted.', { type: 'success' })
   }
 
-  const onDelete = () => {
+  const onDelete = async () => {
+    const id = confirmId
+    setConfirmId(null)
     try {
-      deleteReview(confirmId)
+      await deleteReview(id)
+      setEditing(false)
       showToast('Your review was deleted.', { type: 'info' })
     } catch (err) {
       showToast(err?.message || 'Could not delete your review.', { type: 'error' })
     }
-    setConfirmId(null)
-    setEditing(false)
   }
 
   const onHelpful = (review) => {
@@ -147,15 +153,11 @@ export default function ReviewsSection({ course }) {
       navigate('/login', { state: { from: location, message: 'Log in to mark reviews as helpful.' } })
       return
     }
-    try {
-      toggleHelpful(review.id)
-    } catch (err) {
-      showToast(err?.message || 'Could not update this review.', { type: 'error' })
-    }
+    toastOnError(toggleHelpful(review.id), 'Could not update this review.')
   }
 
   const max = Math.max(1, ...Object.values(summary.distribution || {}))
-  const showForm = user && (!myReview || editing)
+  const showForm = user && !loading && (!myReview || editing)
 
   return (
     <section id="reviews" className="rv" aria-labelledby={`${uid}-h`}>
@@ -166,14 +168,27 @@ export default function ReviewsSection({ course }) {
           </h2>
           <p className="pg-section-desc">
             Written by learners on Linkbery, separate from the {course.platform ? `${course.platform} ` : 'provider '}
-            rating above. Reviews are stored in this browser.
+            rating above.
           </p>
         </div>
       </div>
 
-      <div className="card rv-panel">
+      {error && !loading && (
+        <div className="alert alert-error rv-error" role="alert">
+          <span>{error}</span>{' '}
+          <button type="button" className="btn btn-link btn-sm" onClick={reload}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      <div className="card rv-panel" aria-busy={loading || undefined}>
         <div className="rv-summary">
-          {summary.count > 0 ? (
+          {loading ? (
+            <div className="rv-average" role="status">
+              <span className="rv-average-count">Loading reviews…</span>
+            </div>
+          ) : summary.count > 0 ? (
             <div className="rv-average">
               <span className="rv-average-value">{summary.average?.toFixed(1)}</span>
               <Stars rating={summary.average || 0} size={18} />
@@ -221,7 +236,7 @@ export default function ReviewsSection({ course }) {
                 Log in to write a review
               </Link>
             </div>
-          ) : (
+          ) : loading ? null : (
             <div className="rv-login">
               <p>You reviewed this course. You can change or delete your review below.</p>
             </div>
@@ -248,8 +263,8 @@ export default function ReviewsSection({ course }) {
           </div>
           <ul className="rv-list">
             {reviews.map((r) => {
-              const mine = user && r.userId === user.id
-              const helped = user ? r.helpful.includes(user.id) : false
+              const mine = Boolean(user) && r.mine
+              const helped = Boolean(user) && r.helpfulByMe
               const edited = r.updatedAt && r.updatedAt !== r.createdAt
               return (
                 <li key={r.id} className={`card rv-item ${mine ? 'is-mine' : ''}`}>
@@ -270,8 +285,8 @@ export default function ReviewsSection({ course }) {
                     {mine ? (
                       <>
                         <span className="rv-helpful-count">
-                          {r.helpful.length > 0 &&
-                            `${formatNumber(r.helpful.length)} ${r.helpful.length === 1 ? 'person' : 'people'} found this helpful`}
+                          {r.helpfulCount > 0 &&
+                            `${formatNumber(r.helpfulCount)} ${r.helpfulCount === 1 ? 'person' : 'people'} found this helpful`}
                         </span>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditing(true)}>
                           <Pencil size={16} /> Edit
@@ -288,7 +303,7 @@ export default function ReviewsSection({ course }) {
                         onClick={() => onHelpful(r)}
                       >
                         <ThumbsUp size={16} fill={helped ? 'currentColor' : 'none'} /> Helpful
-                        {r.helpful.length > 0 && <span className="pg-num">({formatNumber(r.helpful.length)})</span>}
+                        {r.helpfulCount > 0 && <span className="pg-num">({formatNumber(r.helpfulCount)})</span>}
                       </button>
                     )}
                   </div>

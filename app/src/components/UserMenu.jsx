@@ -4,10 +4,11 @@ import { useAuth } from '../hooks/useAuth.js'
 import Avatar from './Avatar.jsx'
 import { Bell, Bookmark, ChevronDown, LogOut, MonitorDown, Settings, Share2, UserPen } from './icons.js'
 import { installApp, usePwa } from './pwa.js'
+import { showToast } from './toast.js'
 
 /** Avatar + name button with an account menu, or "Log in" + "Join for free" for guests. */
 export default function UserMenu() {
-  const { user, logOut } = useAuth()
+  const { user, isAdmin, logOut } = useAuth()
   const { canInstall } = usePwa()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
@@ -66,8 +67,12 @@ export default function UserMenu() {
   const close = () => setOpen(false)
   const onLogout = async () => {
     close()
-    await logOut()
-    navigate('/')
+    try {
+      await logOut()
+      navigate('/')
+    } catch (err) {
+      showToast(err?.message || 'Could not log you out. Please try again.', { type: 'error' })
+    }
   }
   const firstName = (user.name || user.email || '').split(/\s+/)[0]
 
@@ -115,9 +120,11 @@ export default function UserMenu() {
           <Link role="menuitem" className="menu-item" to="/profile/edit" onClick={close}>
             <UserPen /> Edit profile
           </Link>
-          <Link role="menuitem" className="menu-item" to="/admin" onClick={close}>
-            <Settings /> Admin
-          </Link>
+          {isAdmin && (
+            <Link role="menuitem" className="menu-item" to="/admin" onClick={close}>
+              <Settings /> Admin
+            </Link>
+          )}
           {canInstall && (
             <button
               role="menuitem"

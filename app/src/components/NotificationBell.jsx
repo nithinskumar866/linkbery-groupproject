@@ -4,15 +4,21 @@ import { useAuth } from '../hooks/useAuth.js'
 import { useNotifications } from '../hooks/useNotifications.js'
 import { Bell, CheckCheck } from './icons.js'
 import { describeNotification, timeAgo } from './notify.js'
+import { toastOnError } from './toast.js'
 
 /** Header bell for logged-in users: unread badge and a panel with the latest 5 alerts. */
 export default function NotificationBell() {
   const { user } = useAuth()
-  const { notifications, unreadCount, markRead, markAllRead } = useNotifications()
+  const { notifications, unreadCount, markRead, markAllRead, refresh } = useNotifications()
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const buttonRef = useRef(null)
   const uid = useId()
+
+  // Opening the panel fetches the latest alerts (an admin may have changed a price meanwhile).
+  useEffect(() => {
+    if (open) refresh().catch(() => {})
+  }, [open, refresh])
 
   useEffect(() => {
     if (!open) return undefined
@@ -67,7 +73,7 @@ export default function NotificationBell() {
           <div className="bell-head">
             <span className="bell-title">Notifications</span>
             {unreadCount > 0 && (
-              <button type="button" className="btn btn-link btn-sm bell-mark" onClick={markAllRead}>
+              <button type="button" className="btn btn-link btn-sm bell-mark" onClick={() => toastOnError(markAllRead(), 'Could not mark your alerts as read.')}>
                 <CheckCheck size={16} /> Mark all read
               </button>
             )}
@@ -87,7 +93,7 @@ export default function NotificationBell() {
                       className={`bell-item ${n.read ? '' : 'is-unread'}`}
                       to={n.type === 'course-removed' ? '/notifications' : `/courses/${encodeURIComponent(n.courseId)}`}
                       onClick={() => {
-                        if (!n.read) markRead(n.id)
+                        if (!n.read) toastOnError(markRead(n.id), 'Could not mark this alert as read.')
                         close()
                       }}
                     >

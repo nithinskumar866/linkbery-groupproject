@@ -44,6 +44,7 @@ export default function Login() {
       // The <Navigate> above takes over once the user is set.
     } catch (err) {
       setFormError(err?.message || 'Could not log in. Please try again.')
+      if (err?.fields && typeof err.fields === 'object') setErrors((cur) => ({ ...cur, ...err.fields }))
       setBusy(false)
     }
   }
